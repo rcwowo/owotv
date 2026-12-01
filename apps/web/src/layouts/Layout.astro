@@ -36,16 +36,15 @@ const {
   </head>
   <body>
     <div
-      class={cn(
-        'box-border flex min-h-screen flex-col font-sans antialiased',
-        className,
-      )}
+      class={cn('box-border flex flex-col font-sans antialiased', className)}
     >
       <Header />
-      <main transition:animate="fade" class="grow">
+      {/* At least a viewport tall, so the footer always starts below the fold.
+          `lvh` keeps that true when mobile browser bars collapse. */}
+      <main transition:animate="fade" class="min-h-lvh">
         <slot />
       </main>
-      {!headerOverlay && <Footer />}
+      <Footer />
     </div>
   </body>
 </html>

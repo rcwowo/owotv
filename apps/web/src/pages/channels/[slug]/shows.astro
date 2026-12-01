@@ -1,7 +1,6 @@
 ---
 import ChannelHero from '@/components/channels/ChannelHero.astro'
 import Container from '@/components/Container.astro'
-import Footer from '@/components/Footer.astro'
 import ShowCard from '@/components/shows/ShowCard.astro'
 import Layout from '@/layouts/Layout.astro'
 import { channelPath, getChannelForPage } from '@/lib/channels'
@@ -48,6 +47,4 @@ const [shows, vodCount, [latest]] = await Promise.all([
       </p>
     )}
   </Container>
-
-  <Footer />
 </Layout>
