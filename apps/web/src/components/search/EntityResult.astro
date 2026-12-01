@@ -1,0 +1,88 @@
+---
+import {
+  describe,
+  KIND_LABELS,
+  MONTHS,
+  type SearchDoc,
+} from '@/lib/search/engine'
+import { Icon } from 'astro-icon/components'
+import Highlight from './Highlight.astro'
+
+interface Props {
+  doc: SearchDoc
+  terms: string[]
+  showChannel: boolean
+}
+
+const { doc, terms, showChannel } = Astro.props
+const meta = describe(doc, showChannel)
+const date = doc.at !== undefined ? new Date(doc.at) : undefined
+---
+
+<a
+  href={doc.href}
+  class="group flex items-center gap-3.5 rounded-2xl border border-border/60 bg-card/60 p-3 outline-none transition-colors hover:border-accent/35 hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+>
+  {doc.kind === 'channel' && (
+    <span class="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-lg font-bold ring-1 ring-border">
+      {doc.title.slice(0, 1).toUpperCase()}
+      {doc.image && (
+        <img
+          src={doc.image}
+          alt=""
+          loading="lazy"
+          class="absolute inset-0 size-full object-cover"
+        />
+      )}
+    </span>
+  )}
+  {doc.kind === 'game' && (
+    <span class="relative grid h-[4.5rem] w-[3.375rem] shrink-0 place-items-center overflow-hidden rounded-lg bg-secondary text-muted-foreground ring-1 ring-border">
+      <Icon name="lucide:gamepad-2" class="size-5" />
+      {doc.image && (
+        <img
+          src={doc.image}
+          alt=""
+          loading="lazy"
+          class="absolute inset-0 size-full object-cover"
+        />
+      )}
+    </span>
+  )}
+  {doc.kind === 'show' && (
+    <span class="relative grid aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-lg bg-secondary text-muted-foreground ring-1 ring-border">
+      <Icon name="lucide:tv" class="size-5" />
+      {doc.image && (
+        <img
+          src={doc.image}
+          alt=""
+          loading="lazy"
+          class="absolute inset-0 size-full object-cover"
+        />
+      )}
+    </span>
+  )}
+  {doc.kind === 'month' && date && (
+    <span class="flex size-14 shrink-0 flex-col items-center justify-center rounded-xl bg-accent/10 leading-none text-accent ring-1 ring-accent/25">
+      <span class="text-xs font-bold tracking-wide uppercase">
+        {MONTHS[date.getUTCMonth()]!.slice(0, 3)}
+      </span>
+      <span class="mt-1 text-xs opacity-80">{date.getUTCFullYear()}</span>
+    </span>
+  )}
+
+  <span class="flex min-w-0 flex-1 flex-col gap-1">
+    <span class="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+      {KIND_LABELS[doc.kind].one}
+    </span>
+    <span class="truncate font-display text-base leading-tight font-bold transition-colors group-hover:text-accent">
+      <Highlight text={doc.title} terms={terms} />
+    </span>
+    {meta && <span class="truncate text-xs text-muted-foreground">{meta}</span>}
+  </span>
+
+  <Icon
+    name="lucide:arrow-right"
+    class="size-4 shrink-0 -translate-x-1 text-muted-foreground opacity-0 transition group-hover:translate-x-0 group-hover:opacity-100"
+  />
+</a>

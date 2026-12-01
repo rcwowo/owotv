@@ -11,6 +11,7 @@ type Props = {
   image?: string
   className?: string
   headerOverlay?: boolean
+  noindex?: boolean
 }
 
 const {
@@ -19,6 +20,7 @@ const {
   image,
   className,
   headerOverlay = false,
+  noindex = false,
 } = Astro.props
 ---
 
@@ -29,6 +31,7 @@ const {
       title={`${title} - ${SITE.TITLE}`}
       description={description}
       image={image}
+      noindex={noindex}
     />
   </head>
   <body>

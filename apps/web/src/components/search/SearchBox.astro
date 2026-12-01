@@ -1,0 +1,302 @@
+---
+import { SITE } from '@/consts'
+import { KIND_LABELS, type DocKind } from '@/lib/search/engine'
+import { cn } from '@/lib/utils'
+import { Icon } from 'astro-icon/components'
+import FilterMenu from './FilterMenu.astro'
+
+interface Filter {
+  id: string
+  label: string
+  anyLabel: string
+  value?: string
+  options: { value: string; label: string; count?: number }[]
+  hrefFor: (value: string | undefined) => string
+}
+
+interface Props {
+  q: string
+  maxLength: number
+  /** Current filters, carried along when the query changes. */
+  hidden: Record<string, string | undefined>
+  tabs: { kind?: DocKind; count: number; href: string; selected: boolean }[]
+  filters: Filter[]
+  clearHref: string
+}
+
+const { q, maxLength, hidden, tabs, filters, clearHref } = Astro.props
+// A lone option narrows nothing, except for sorting, where the default counts.
+const shown = filters.filter(
+  (f) => f.value || f.id === 'sort' || f.options.length > 1,
+)
+const activeCount =
+  filters.filter((f) => f.value).length +
+  (tabs.some((tab) => tab.kind && tab.selected) ? 1 : 0)
+
+const KIND_ICONS: Record<DocKind, string> = {
+  vod: 'lucide:video',
+  episode: 'lucide:clapperboard',
+  channel: 'lucide:user-round',
+  game: 'lucide:gamepad-2',
+  show: 'lucide:tv',
+  month: 'lucide:calendar',
+}
+---
+
+<div class="rounded-2xl border border-border bg-card/70 p-2" data-search-box>
+  <form
+    action="/search"
+    method="get"
+    role="search"
+    class="flex items-center gap-2"
+    data-search-box-form
+  >
+    <div class="group/q flex h-11 min-w-0 flex-1 items-center gap-3 rounded-xl border border-foreground/[0.06] bg-background/70 pr-2 pl-3.5 transition focus-within:border-ring/50 focus-within:ring-3 focus-within:ring-ring/15">
+      <Icon
+        name="lucide:search"
+        class="size-4 shrink-0 text-muted-foreground transition-colors group-focus-within/q:text-accent"
+      />
+      <input
+        type="search"
+        name="q"
+        value={q}
+        required
+        maxlength={maxLength}
+        placeholder={`Search ${SITE.TITLE}...`}
+        aria-label={`Search ${SITE.TITLE}`}
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        enterkeyhint="search"
+        class="peer h-full min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-sm [&::-webkit-search-cancel-button]:appearance-none"
+        data-search-box-input
+      />
+      <button
+        type="button"
+        aria-label="Clear search"
+        class="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors peer-placeholder-shown:hidden hover:bg-secondary hover:text-foreground"
+        data-search-box-clear
+      >
+        <Icon name="lucide:x" class="size-4" />
+      </button>
+    </div>
+    {Object.entries(hidden).map(
+      ([name, value]) =>
+        value && <input type="hidden" name={name} value={value} />,
+    )}
+    <button
+      type="button"
+      aria-expanded={activeCount > 0 ? 'true' : 'false'}
+      aria-controls="search-box-filters"
+      aria-label={activeCount ? `Filters, ${activeCount} active` : 'Filters'}
+      class="filters-toggle inline-flex h-11 shrink-0 min-w-11 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50"
+      title="Filters"
+      data-filters-toggle
+    >
+      <Icon name="lucide:sliders-horizontal" class="size-4" />
+      {activeCount > 0 && (
+        <span class="grid h-4 min-w-4 place-items-center rounded-full bg-accent/15 px-1 text-[0.6875rem] leading-none text-accent tabular-nums">
+          {activeCount}
+        </span>
+      )}
+    </button>
+    <button
+      type="submit"
+      aria-label="Search"
+      class="inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-accent px-3.5 text-sm font-semibold text-background transition outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card sm:px-5"
+    >
+      <span class="hidden sm:inline">Search</span>
+      <Icon name="lucide:arrow-right" class="size-4 sm:hidden" />
+    </button>
+  </form>
+
+  <div
+    id="search-box-filters"
+    class="filters"
+    data-filters
+    data-open={activeCount > 0 ? 'true' : 'false'}
+    data-active={activeCount}
+  >
+    <div class="min-h-0 overflow-hidden">
+      <div class="mt-2 flex flex-wrap items-center gap-2 border-t border-foreground/[0.06] pt-2">
+        <nav
+          aria-label="Result types"
+          class="flex max-w-full gap-0.5 overflow-x-auto rounded-xl border border-foreground/[0.05] p-[3px] [scrollbar-width:none]"
+        >
+          {tabs.map(({ kind, count, href, selected }) => {
+            const label = kind ? KIND_LABELS[kind].many : 'All'
+            // Where space is short, only the selected tab keeps its label.
+            const text = cn(!selected && 'max-lg:hidden')
+            return (
+              <a
+                href={href}
+                aria-current={selected ? 'page' : undefined}
+                aria-label={`${label}, ${count.toLocaleString('en-US')}`}
+                title={label}
+                class={cn(
+                  'inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[9px] px-2.5 text-[0.8125rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
+                  selected
+                    ? 'bg-foreground/[0.09] text-foreground shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Icon
+                  name={kind ? KIND_ICONS[kind] : 'lucide:layout-grid'}
+                  class="size-4 shrink-0"
+                />
+                <span class={text}>{label}</span>
+                <span class={cn('text-xs tabular-nums opacity-60', text)}>
+                  {count.toLocaleString('en-US')}
+                </span>
+              </a>
+            )
+          })}
+        </nav>
+
+        <div
+          class="flex flex-wrap items-center gap-1.5 sm:ml-auto"
+          role="group"
+          aria-label="Filters and sorting"
+        >
+          {activeCount > 0 && (
+            <a
+              href={clearHref}
+              class="rounded-lg px-2.5 py-1.5 text-[0.8125rem] font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 max-sm:order-last"
+            >
+              Clear all
+            </a>
+          )}
+          {shown.map((filter) => (
+            <FilterMenu {...filter} />
+          ))}
+        </div>
+      </div>
+    </div>
+  </div>
+  <noscript>
+    <style>
+      #search-box-filters {
+        visibility: visible !important;
+        grid-template-rows: 1fr !important;
+      }
+      [data-filters-toggle],
+      [data-search-box-clear],
+      [data-filter-find] {
+        display: none !important;
+      }
+    </style>
+  </noscript>
+</div>
+
+<script>
+  import { rememberSearch } from '@/lib/search/recent'
+
+  // Once toggled by hand, the row stays that way across result pages.
+  let filtersOpen: boolean | null = null
+
+  function setOpen(box: Element, open: boolean) {
+    box
+      .querySelector<HTMLElement>('[data-filters]')
+      ?.setAttribute('data-open', String(open))
+    box
+      .querySelector('[data-filters-toggle]')
+      ?.setAttribute('aria-expanded', String(open))
+  }
+
+  function init() {
+    const box = document.querySelector<HTMLElement>('[data-search-box]')
+    if (!box || box.dataset.ready) return
+    box.dataset.ready = 'true'
+
+    if (filtersOpen !== null) setOpen(box, filtersOpen)
+    const toggle = box.querySelector('[data-filters-toggle]')
+    toggle?.addEventListener('click', () => {
+      filtersOpen = toggle.getAttribute('aria-expanded') !== 'true'
+      setOpen(box, filtersOpen)
+    })
+
+    const form = box.querySelector<HTMLFormElement>('[data-search-box-form]')
+    const input = box.querySelector<HTMLInputElement>('[data-search-box-input]')
+    if (form && input) {
+      // An empty search does nothing, without the browser's error bubble.
+      form.noValidate = true
+      form.addEventListener('submit', (event) => {
+        if (input.value.trim()) return rememberSearch(input.value)
+        event.preventDefault()
+        input.focus()
+      })
+      box
+        .querySelector('[data-search-box-clear]')
+        ?.addEventListener('click', () => {
+          input.value = ''
+          input.focus()
+        })
+    }
+
+    box.querySelectorAll<HTMLElement>('[data-filter-menu]').forEach((menu) => {
+      const find = menu.querySelector<HTMLInputElement>('[data-filter-find]')
+      if (!find) return
+      const rows = [...menu.querySelectorAll<HTMLElement>('[data-filter-row]')]
+      const apply = () => {
+        const needle = find.value.trim().toLowerCase()
+        for (const row of rows)
+          row.hidden = !row.dataset.filterRow!.toLowerCase().includes(needle)
+      }
+      find.addEventListener('input', apply)
+      find.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || !find.value.trim()) return
+        event.preventDefault()
+        rows
+          .find((row) => !row.hidden)
+          ?.querySelector('a')
+          ?.click()
+      })
+      menu.addEventListener('toggle', (event) => {
+        if (event.newState === 'open') {
+          // Touch keyboards would cover the list.
+          if (matchMedia('(hover: hover)').matches) find.focus()
+        } else {
+          find.value = ''
+          apply()
+        }
+      })
+    })
+  }
+
+  init()
+  // after-swap runs before paint, so an open row does not flash shut.
+  document.addEventListener('astro:after-swap', init)
+</script>
+
+<style>
+  .filters {
+    display: grid;
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    transition:
+      grid-template-rows 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+      visibility 0.25s;
+  }
+
+  .filters[data-open='true'] {
+    grid-template-rows: 1fr;
+    visibility: visible;
+  }
+
+  .filters-toggle {
+    border-color: hsl(var(--foreground) / 0.08);
+    color: hsl(var(--muted-foreground));
+  }
+
+  .filters-toggle:hover,
+  .filters-toggle[aria-expanded='true'] {
+    background-color: hsl(var(--foreground) / 0.07);
+    color: hsl(var(--foreground));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .filters {
+      transition: none;
+    }
+  }
+</style>

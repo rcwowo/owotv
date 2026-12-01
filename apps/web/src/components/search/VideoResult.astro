@@ -1,0 +1,102 @@
+---
+import ChannelAvatar from '@/components/channels/ChannelAvatar.astro'
+import { formatShortDate, type SearchDoc } from '@/lib/search/engine'
+import { Icon } from 'astro-icon/components'
+import Highlight from './Highlight.astro'
+
+interface Props {
+  doc: SearchDoc
+  terms: string[]
+  showChannel: boolean
+  hasChat?: boolean
+}
+
+const { doc, terms, showChannel, hasChat = false } = Astro.props
+const isEpisode = doc.kind === 'episode'
+---
+
+<a
+  href={doc.href}
+  class="group flex flex-col gap-3 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+>
+  <div class="relative aspect-video overflow-hidden rounded-xl border border-border/60 bg-card">
+    {doc.image && (
+      <img
+        src={doc.image}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        class="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+      />
+    )}
+    <div class="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2">
+      {isEpisode ? (
+        <span class="rounded-full border border-white/10 bg-black/60 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-white backdrop-blur-sm">
+          Episode
+        </span>
+      ) : hasChat ? (
+        <span class="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+          <Icon name="lucide:message-square" class="size-3 opacity-80" />
+          Chat
+        </span>
+      ) : (
+        <span />
+      )}
+      {doc.duration && (
+        <span class="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/60 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm">
+          <Icon name="lucide:clock" class="size-3 opacity-80" />
+          {doc.duration}
+        </span>
+      )}
+    </div>
+    <div class="pointer-events-none absolute top-0 left-[-30%] z-10 h-full w-1/3 -skew-x-12 bg-linear-to-r from-white/0 via-white/10 to-white/0 opacity-0 transition-all duration-700 group-hover:left-[120%] group-hover:opacity-100"></div>
+  </div>
+
+  <div class="flex min-w-0 gap-3 px-0.5">
+    {showChannel && doc.channel && (
+      <ChannelAvatar
+        channel={{
+          displayName: doc.channel,
+          avatarUrl: doc.channelAvatar ?? null,
+        }}
+        class="mt-0.5 size-8 text-xs"
+      />
+    )}
+    <div class="min-w-0 flex-1 space-y-1">
+      <h3 class="line-clamp-2 leading-snug font-medium transition-colors group-hover:text-accent">
+        <Highlight text={doc.title} terms={terms} />
+      </h3>
+      <p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+        {showChannel && doc.channel && (
+          <span class="text-foreground/80">
+            <Highlight text={doc.channel} terms={terms} />
+          </span>
+        )}
+        {isEpisode
+          ? doc.context && (
+              <span>
+                <Highlight text={doc.context} terms={terms} />
+              </span>
+            )
+          : doc.game && (
+              <span>
+                <Highlight text={doc.game} terms={terms} />
+              </span>
+            )}
+        {doc.at !== undefined && (
+          <time datetime={new Date(doc.at).toISOString()} class="tabular-nums">
+            {formatShortDate(doc.at)}
+          </time>
+        )}
+      </p>
+    </div>
+  </div>
+</a>
+
+<style>
+  p > * + *::before {
+    content: '·';
+    margin-right: 0.375rem;
+    color: hsl(var(--muted-foreground) / 0.6);
+  }
+</style>

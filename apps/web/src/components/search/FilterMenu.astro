@@ -1,0 +1,142 @@
+---
+import { cn } from '@/lib/utils'
+import { Icon } from 'astro-icon/components'
+
+interface Option {
+  value: string
+  label: string
+  count?: number
+}
+
+interface Props {
+  id: string
+  /** Trigger text while nothing is picked. */
+  label: string
+  /** The "no filter" row. */
+  anyLabel: string
+  value?: string
+  options: Option[]
+  hrefFor: (value: string | undefined) => string
+}
+
+const { id, label, anyLabel, value, options, hrefFor } = Astro.props
+const menuId = `filter-${id}`
+const selected = options.find((o) => o.value === value)
+const rows: (Omit<Option, 'value'> & { value?: string })[] = [
+  { label: anyLabel },
+  ...options,
+]
+const searchable = options.length > 10
+---
+
+<button
+  type="button"
+  popovertarget={menuId}
+  style={`anchor-name: --${menuId}`}
+  aria-label={selected ? `${label}: ${selected.label}` : label}
+  class={cn(
+    'group/menu inline-flex h-8 max-w-52 items-center gap-1.5 rounded-lg border pr-2 pl-2.5 text-[0.8125rem] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
+    selected
+      ? 'border-accent/35 bg-accent/15 text-accent hover:bg-accent/20'
+      : 'border-foreground/[0.07] bg-foreground/[0.03] text-foreground/75 hover:bg-foreground/[0.07] hover:text-foreground',
+  )}
+>
+  <span class="truncate">{selected ? selected.label : label}</span>
+  <Icon name="lucide:chevron-down" class="size-3.5 shrink-0 opacity-70" />
+</button>
+
+<div
+  id={menuId}
+  popover
+  class="filter-menu"
+  style={`position-anchor: --${menuId}`}
+  data-filter-menu
+>
+  <p class="px-2.5 pt-1.5 pb-1 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
+    {label}
+  </p>
+  {searchable && (
+    <div class="px-1 pt-0.5 pb-1.5">
+      <input
+        type="text"
+        placeholder={`Find a ${label.toLowerCase()}...`}
+        aria-label={`Find a ${label.toLowerCase()}`}
+        autocomplete="off"
+        spellcheck="false"
+        class="h-8 w-full rounded-lg border border-foreground/[0.08] bg-foreground/[0.04] px-2.5 text-[0.8125rem] text-foreground outline-none placeholder:text-muted-foreground focus:border-ring/50"
+        data-filter-find
+      />
+    </div>
+  )}
+  <ul>
+    {rows.map((row) => (
+      <li data-filter-row={row.value ? row.label : undefined}>
+        <a
+          href={hrefFor(row.value)}
+          aria-current={row.value === selected?.value ? 'true' : undefined}
+          class="flex items-center gap-3 rounded-lg px-2.5 py-1.5 text-sm text-foreground/80 outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:bg-foreground/[0.07] aria-[current]:font-medium aria-[current]:text-foreground"
+        >
+          <span class="min-w-0 flex-1 truncate">{row.label}</span>
+          {row.value === selected?.value ? (
+            <Icon name="lucide:check" class="size-4 shrink-0 text-accent" />
+          ) : (
+            row.count !== undefined && (
+              <span class="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {row.count.toLocaleString('en-US')}
+              </span>
+            )
+          )}
+        </a>
+      </li>
+    ))}
+  </ul>
+</div>
+
+<style>
+  .filter-menu {
+    width: max-content;
+    min-width: 13rem;
+    max-width: min(19rem, calc(100vw - 2rem));
+    max-height: min(22rem, 60dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border: 1px solid hsl(var(--foreground) / 0.08);
+    border-radius: 0.75rem;
+    background-color: hsl(var(--popover));
+    padding: 0.25rem;
+    color: hsl(var(--foreground));
+    box-shadow: 0 20px 48px hsl(250 15% 2% / 0.6);
+  }
+
+  /* Browsers without anchor positioning show the menu centred on screen. */
+  @supports (top: anchor(bottom)) {
+    .filter-menu {
+      inset: auto;
+      margin: 0.5rem 0;
+      top: anchor(bottom);
+      left: anchor(left);
+      position-try-fallbacks:
+        flip-inline,
+        flip-block,
+        flip-block flip-inline;
+    }
+  }
+
+  .filter-menu:popover-open {
+    animation: filter-menu-in 0.14s ease-out;
+  }
+
+  @keyframes filter-menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-0.25rem) scale(0.98);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .filter-menu:popover-open {
+      animation: none;
+    }
+  }
+</style>
