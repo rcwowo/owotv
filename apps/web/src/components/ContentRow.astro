@@ -34,31 +34,76 @@ const {
     </div>
   </Container>
 
-  <Container class="content-row-outer relative">
-    <div class="content-row-scroll -mx-4 overflow-x-auto overscroll-x-contain px-4 pb-1 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-      <div class="flex w-max min-w-full gap-4 sm:gap-5">
+  <Container class="content-row-outer">
+    <div class="content-row-scroll overflow-x-auto overscroll-x-contain pb-1">
+      <div class="content-row-track flex w-max min-w-full">
         <slot />
       </div>
     </div>
-    <div
-      class="content-row-fade pointer-events-none absolute inset-y-0 right-0 z-10"
-      aria-hidden="true"
-    ></div>
   </Container>
 </section>
 
 <style is:global>
+  .content-row-section {
+    container-type: inline-size;
+  }
+
+  /*
+    The row bleeds past the right edge of the page container, into whatever
+    margin is free. Cards are sized so that `--row-cards` of them fit, followed
+    by a sliver (`--row-peek`) of the next one that fades out.
+  */
   .content-row-section .content-row-outer {
-    --content-row-fade: 6rem;
+    --row-cards: 1;
+    --row-gap: 1rem;
+    --row-peek: 2rem;
+    --row-gutter: 1rem;
+    --row-content: calc(
+      min(100cqw, var(--breakpoint-xl)) - 2 * var(--row-gutter)
+    );
+    --row-bleed: min(
+      (100cqw - var(--row-content)) / 2,
+      var(--row-gap) + var(--row-peek)
+    );
+    --row-card: calc(
+      (
+          var(--row-content) + var(--row-bleed) - var(--row-peek) -
+            var(--row-cards) * var(--row-gap)
+        ) /
+        var(--row-cards)
+    );
   }
 
   @media (min-width: 640px) {
     .content-row-section .content-row-outer {
-      --content-row-fade: 8rem;
+      --row-cards: 2;
+      --row-gap: 1.25rem;
+      --row-peek: 4rem;
+      --row-gutter: 1.5rem;
     }
   }
 
+  @media (min-width: 1024px) {
+    .content-row-section .content-row-outer {
+      --row-cards: 3;
+      --row-peek: 5.5rem;
+      --row-gutter: 2rem;
+    }
+  }
+
+  .content-row-section .content-row-track {
+    gap: var(--row-gap);
+  }
+
+  .content-row-section .content-row-card {
+    width: var(--row-card);
+    flex-shrink: 0;
+  }
+
   .content-row-section .content-row-scroll {
+    margin-inline: calc(-1 * var(--row-gutter)) calc(-1 * var(--row-bleed));
+    padding-inline: var(--row-gutter) var(--row-bleed);
+
     /* Firefox: hidden until hover/focus */
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
@@ -66,13 +111,13 @@ const {
     -webkit-mask-image: linear-gradient(
       to right,
       #000 0,
-      #000 calc(100% - var(--content-row-fade)),
+      #000 calc(100% - var(--row-peek)),
       transparent 100%
     );
     mask-image: linear-gradient(
       to right,
       #000 0,
-      #000 calc(100% - var(--content-row-fade)),
+      #000 calc(100% - var(--row-peek)),
       transparent 100%
     );
   }
@@ -117,23 +162,6 @@ const {
   .content-row-section
     .content-row-scroll:focus-within::-webkit-scrollbar-thumb {
     opacity: 1;
-  }
-
-  .content-row-section .content-row-fade {
-    width: var(--content-row-fade);
-    background: linear-gradient(
-      to left,
-      hsl(var(--background)) 15%,
-      hsl(var(--background) / 0.85) 45%,
-      transparent 100%
-    );
-    opacity: 1;
-    transition: opacity 0.2s ease;
-  }
-
-  .content-row-section .content-row-outer[data-no-overflow] .content-row-fade,
-  .content-row-section .content-row-outer[data-at-end] .content-row-fade {
-    opacity: 0;
   }
 
   .content-row-section .content-row-outer[data-no-overflow] .content-row-scroll,

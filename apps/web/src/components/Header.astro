@@ -13,7 +13,7 @@ const links = (await isMultiChannel())
 ---
 
 <header
-  class="site-header top-0 z-50 w-full border-b border-border/40 bg-background/75 backdrop-blur-xl backdrop-saturate-150 transition-colors duration-300"
+  class="site-header top-0 z-50 w-full border-b border-border/40 bg-background/90 backdrop-blur-[3px] transition-colors duration-300"
   transition:persist="site-header"
   transition:animate="none"
 >
@@ -78,10 +78,6 @@ const links = (await isMultiChannel())
 
   :global(html[data-header-overlay]) .site-header {
     position: fixed;
-    border-color: hsl(var(--border) / 0.35);
-    background-color: hsl(var(--background) / 0.72);
-    -webkit-backdrop-filter: blur(20px) saturate(1.4);
-    backdrop-filter: blur(20px) saturate(1.4);
   }
 
   :global(html[data-header-overlay]) .nav-link {
