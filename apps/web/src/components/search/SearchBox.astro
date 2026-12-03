@@ -1,18 +1,8 @@
 ---
 import { SITE } from '@/consts'
 import { KIND_LABELS, type DocKind } from '@/lib/search/engine'
-import { cn } from '@/lib/utils'
 import { Icon } from 'astro-icon/components'
-import FilterMenu from './FilterMenu.astro'
-
-interface Filter {
-  id: string
-  label: string
-  anyLabel: string
-  value?: string
-  options: { value: string; label: string; count?: number }[]
-  hrefFor: (value: string | undefined) => string
-}
+import FilterBar, { type FilterBarFilter } from './FilterBar.astro'
 
 interface Props {
   q: string
@@ -20,15 +10,11 @@ interface Props {
   /** Current filters, carried along when the query changes. */
   hidden: Record<string, string | undefined>
   tabs: { kind?: DocKind; count: number; href: string; selected: boolean }[]
-  filters: Filter[]
+  filters: FilterBarFilter[]
   clearHref: string
 }
 
 const { q, maxLength, hidden, tabs, filters, clearHref } = Astro.props
-// A lone option narrows nothing, except for sorting, where the default counts.
-const shown = filters.filter(
-  (f) => f.value || f.id === 'sort' || f.options.length > 1,
-)
 const activeCount =
   filters.filter((f) => f.value).length +
   (tabs.some((tab) => tab.kind && tab.selected) ? 1 : 0)
@@ -41,6 +27,13 @@ const KIND_ICONS: Record<DocKind, string> = {
   show: 'lucide:tv',
   month: 'lucide:calendar',
 }
+const barTabs = tabs.map(({ kind, count, href, selected }) => ({
+  label: kind ? KIND_LABELS[kind].many : 'All',
+  icon: kind ? KIND_ICONS[kind] : 'lucide:layout-grid',
+  count,
+  href,
+  selected,
+}))
 ---
 
 <div class="rounded-2xl border border-border bg-card/70 p-2" data-search-box>
@@ -118,59 +111,14 @@ const KIND_ICONS: Record<DocKind, string> = {
     data-active={activeCount}
   >
     <div class="min-h-0 overflow-hidden">
-      <div class="mt-2 flex flex-wrap items-center gap-2 border-t border-foreground/[0.06] pt-2">
-        <nav
-          aria-label="Result types"
-          class="flex max-w-full gap-0.5 overflow-x-auto rounded-xl border border-foreground/[0.05] p-[3px] [scrollbar-width:none]"
-        >
-          {tabs.map(({ kind, count, href, selected }) => {
-            const label = kind ? KIND_LABELS[kind].many : 'All'
-            // Where space is short, only the selected tab keeps its label.
-            const text = cn(!selected && 'max-lg:hidden')
-            return (
-              <a
-                href={href}
-                aria-current={selected ? 'page' : undefined}
-                aria-label={`${label}, ${count.toLocaleString('en-US')}`}
-                title={label}
-                class={cn(
-                  'inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[9px] px-2.5 text-[0.8125rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
-                  selected
-                    ? 'bg-foreground/[0.09] text-foreground shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <Icon
-                  name={kind ? KIND_ICONS[kind] : 'lucide:layout-grid'}
-                  class="size-4 shrink-0"
-                />
-                <span class={text}>{label}</span>
-                <span class={cn('text-xs tabular-nums opacity-60', text)}>
-                  {count.toLocaleString('en-US')}
-                </span>
-              </a>
-            )
-          })}
-        </nav>
-
-        <div
-          class="flex flex-wrap items-center gap-1.5 sm:ml-auto"
-          role="group"
-          aria-label="Filters and sorting"
-        >
-          {activeCount > 0 && (
-            <a
-              href={clearHref}
-              class="rounded-lg px-2.5 py-1.5 text-[0.8125rem] font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 max-sm:order-last"
-            >
-              Clear all
-            </a>
-          )}
-          {shown.map((filter) => (
-            <FilterMenu {...filter} />
-          ))}
-        </div>
-      </div>
+      <FilterBar
+        tabsLabel="Result types"
+        tabs={barTabs}
+        filters={filters}
+        clearHref={activeCount > 0 ? clearHref : undefined}
+        compactTabs
+        class="mt-2 border-t border-foreground/[0.06] pt-2"
+      />
     </div>
   </div>
   <noscript>
@@ -180,8 +128,7 @@ const KIND_ICONS: Record<DocKind, string> = {
         grid-template-rows: 1fr !important;
       }
       [data-filters-toggle],
-      [data-search-box-clear],
-      [data-filter-find] {
+      [data-search-box-clear] {
         display: none !important;
       }
     </style>
@@ -232,35 +179,6 @@ const KIND_ICONS: Record<DocKind, string> = {
           input.focus()
         })
     }
-
-    box.querySelectorAll<HTMLElement>('[data-filter-menu]').forEach((menu) => {
-      const find = menu.querySelector<HTMLInputElement>('[data-filter-find]')
-      if (!find) return
-      const rows = [...menu.querySelectorAll<HTMLElement>('[data-filter-row]')]
-      const apply = () => {
-        const needle = find.value.trim().toLowerCase()
-        for (const row of rows)
-          row.hidden = !row.dataset.filterRow!.toLowerCase().includes(needle)
-      }
-      find.addEventListener('input', apply)
-      find.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' || !find.value.trim()) return
-        event.preventDefault()
-        rows
-          .find((row) => !row.hidden)
-          ?.querySelector('a')
-          ?.click()
-      })
-      menu.addEventListener('toggle', (event) => {
-        if (event.newState === 'open') {
-          // Touch keyboards would cover the list.
-          if (matchMedia('(hover: hover)').matches) find.focus()
-        } else {
-          find.value = ''
-          apply()
-        }
-      })
-    })
   }
 
   init()

@@ -1,5 +1,8 @@
 ---
 import Container from '@/components/Container.astro'
+import FilterBar, {
+  type FilterBarFilter,
+} from '@/components/search/FilterBar.astro'
 import { channelPath } from '@/lib/channels'
 import { cn } from '@/lib/utils'
 import type { ApiChannel } from '@owotv/shared'
@@ -13,15 +16,39 @@ interface Props {
   showCount: number
   /** Used as the background when the channel has no banner */
   fallbackImage?: string
+  /** Sorting and filtering for the current tab. */
+  filters?: FilterBarFilter[]
+  /** Link that drops every filter; "Clear all" shows when set. */
+  clearHref?: string
 }
 
-const { channel, tab, vodCount, showCount, fallbackImage } = Astro.props
+const {
+  channel,
+  tab,
+  vodCount,
+  showCount,
+  fallbackImage,
+  filters = [],
+  clearHref,
+} = Astro.props
 const background = channel.bannerUrl ?? fallbackImage ?? channel.avatarUrl
 const base = channelPath(channel.slug)
 const tabs = [
-  { id: 'vods', label: 'VODs', count: vodCount, href: base },
-  { id: 'shows', label: 'Shows', count: showCount, href: `${base}/shows` },
-] as const
+  {
+    label: 'VODs',
+    icon: 'lucide:video',
+    count: vodCount,
+    href: base,
+    selected: tab === 'vods',
+  },
+  {
+    label: 'Shows',
+    icon: 'lucide:tv',
+    count: showCount,
+    href: `${base}/shows`,
+    selected: tab === 'shows',
+  },
+]
 ---
 
 <section class="relative">
@@ -72,27 +99,12 @@ const tabs = [
       <ChannelLinks links={channel.links} class="sm:justify-end" />
     </div>
 
-    <nav
-      class="mt-6 flex gap-1 border-b border-border/60"
-      aria-label="Channel sections"
-    >
-      {tabs.map((t) => (
-        <a
-          href={t.href}
-          aria-current={t.id === tab ? 'page' : undefined}
-          class={cn(
-            '-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors',
-            t.id === tab
-              ? 'border-primary text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground',
-          )}
-        >
-          {t.label}
-          <span class="rounded-pill bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
-            {t.count}
-          </span>
-        </a>
-      ))}
-    </nav>
+    <FilterBar
+      tabsLabel="Channel sections"
+      tabs={tabs}
+      filters={filters}
+      clearHref={clearHref}
+      class="mt-6"
+    />
   </Container>
 </section>

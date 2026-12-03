@@ -117,18 +117,21 @@ interface PaginationProps {
   currentPage: number
   totalPages: number
   baseUrl: string
+  /** Appended to every page link, e.g. "?game=elden-ring". */
+  query?: string
 }
 
 const PaginationComponent: React.FC<PaginationProps> = ({
   currentPage,
   totalPages,
   baseUrl,
+  query = '',
 }) => {
   const pages = Array.from({ length: totalPages }, (_, i) => i + 1)
 
   const getPageUrl = (page: number) => {
-    if (page === 1) return baseUrl
-    return `${baseUrl}${page}`
+    if (page === 1) return `${baseUrl}${query}`
+    return `${baseUrl}${page}${query}`
   }
 
   return (

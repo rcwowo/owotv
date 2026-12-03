@@ -92,6 +92,55 @@ const searchable = options.length > 10
   </ul>
 </div>
 
+<script>
+  function init() {
+    document
+      .querySelectorAll<HTMLElement>('[data-filter-menu]:not([data-ready])')
+      .forEach((menu) => {
+        menu.dataset.ready = 'true'
+        const find = menu.querySelector<HTMLInputElement>('[data-filter-find]')
+        if (!find) return
+        const rows = [
+          ...menu.querySelectorAll<HTMLElement>('[data-filter-row]'),
+        ]
+        const apply = () => {
+          const needle = find.value.trim().toLowerCase()
+          for (const row of rows)
+            row.hidden = !row.dataset.filterRow!.toLowerCase().includes(needle)
+        }
+        find.addEventListener('input', apply)
+        find.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter' || !find.value.trim()) return
+          event.preventDefault()
+          rows
+            .find((row) => !row.hidden)
+            ?.querySelector('a')
+            ?.click()
+        })
+        menu.addEventListener('toggle', (event) => {
+          if (event.newState === 'open') {
+            // Touch keyboards would cover the list.
+            if (matchMedia('(hover: hover)').matches) find.focus()
+          } else {
+            find.value = ''
+            apply()
+          }
+        })
+      })
+  }
+
+  init()
+  document.addEventListener('astro:after-swap', init)
+</script>
+
+<noscript>
+  <style>
+    [data-filter-find] {
+      display: none !important;
+    }
+  </style>
+</noscript>
+
 <style>
   .filter-menu {
     width: max-content;

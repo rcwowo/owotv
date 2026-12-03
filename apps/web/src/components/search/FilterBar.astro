@@ -1,0 +1,104 @@
+---
+import { cn } from '@/lib/utils'
+import { Icon } from 'astro-icon/components'
+import FilterMenu from './FilterMenu.astro'
+
+export interface FilterBarTab {
+  label: string
+  icon: string
+  count?: number
+  href: string
+  selected: boolean
+}
+
+export interface FilterBarFilter {
+  id: string
+  label: string
+  anyLabel: string
+  value?: string
+  options: { value: string; label: string; count?: number }[]
+  hrefFor: (value: string | undefined) => string
+}
+
+interface Props {
+  /** Accessible name for the tab list. */
+  tabsLabel: string
+  tabs: FilterBarTab[]
+  filters: FilterBarFilter[]
+  /** Shown as "Clear all" when set. */
+  clearHref?: string
+  /** Where space is short, only the selected tab keeps its label. */
+  compactTabs?: boolean
+  class?: string
+}
+
+const {
+  tabsLabel,
+  tabs,
+  filters,
+  clearHref,
+  compactTabs = false,
+  class: className,
+} = Astro.props
+// A lone option narrows nothing, except for sorting, where the default counts.
+const shown = filters.filter(
+  (f) => f.value || f.id === 'sort' || f.options.length > 1,
+)
+---
+
+<div class={cn('flex flex-wrap items-center gap-2', className)}>
+  <nav
+    aria-label={tabsLabel}
+    class="flex max-w-full gap-0.5 overflow-x-auto rounded-xl border border-foreground/[0.05] p-[3px] [scrollbar-width:none]"
+  >
+    {tabs.map(({ label, icon, count, href, selected }) => {
+      const text = cn(compactTabs && !selected && 'max-lg:hidden')
+      return (
+        <a
+          href={href}
+          aria-current={selected ? 'page' : undefined}
+          aria-label={
+            count === undefined
+              ? undefined
+              : `${label}, ${count.toLocaleString('en-US')}`
+          }
+          title={label}
+          class={cn(
+            'inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[9px] px-2.5 text-[0.8125rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
+            selected
+              ? 'bg-foreground/[0.09] text-foreground shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <Icon name={icon} class="size-4 shrink-0" />
+          <span class={text}>{label}</span>
+          {count !== undefined && (
+            <span class={cn('text-xs tabular-nums opacity-60', text)}>
+              {count.toLocaleString('en-US')}
+            </span>
+          )}
+        </a>
+      )
+    })}
+  </nav>
+
+  {(shown.length > 0 || clearHref) && (
+    <div
+      class="flex flex-wrap items-center gap-1.5 sm:ml-auto"
+      role="group"
+      aria-label="Filters and sorting"
+    >
+      {clearHref && (
+        <a
+          href={clearHref}
+          class="rounded-lg px-2.5 py-1.5 text-[0.8125rem] font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 max-sm:order-last"
+        >
+          Clear all
+        </a>
+      )}
+      {shown.map((filter) => (
+        <FilterMenu {...filter} />
+      ))}
+    </div>
+  )}
+</div>

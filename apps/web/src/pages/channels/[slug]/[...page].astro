@@ -6,7 +6,15 @@ import VodCard from '@/components/vods/VodCard.astro'
 import { SITE } from '@/consts'
 import Layout from '@/layouts/Layout.astro'
 import { channelPath, getChannelForPage } from '@/lib/channels'
-import { countVods, listVods } from '@/lib/data'
+import {
+  countVods,
+  countVodsByGame,
+  countVodsByYear,
+  listVods,
+  type FacetCount,
+  type VodFilter,
+  type VodOrder,
+} from '@/lib/data'
 import { getShows } from '@/lib/shows'
 
 const pageParam = Astro.params.page
@@ -20,20 +28,111 @@ if (!found) return new Response(null, { status: 404 })
 const { channel, redirect } = found
 if (redirect) {
   const rest = pageParam ? `/${pageParam}` : ''
-  return Astro.redirect(`${channelPath(redirect)}${rest}`, 301)
+  return Astro.redirect(
+    `${channelPath(redirect)}${rest}${Astro.url.search}`,
+    301,
+  )
 }
 
+// ---- Filters from the URL ---------------------------------------------------
+
+const params = Astro.url.searchParams
+const game = params.get('game')?.trim().toLowerCase() || undefined
+const yearParam = Number(params.get('year'))
+const year =
+  Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= 2099
+    ? yearParam
+    : undefined
+const order: VodOrder = params.get('sort') === 'oldest' ? 'oldest' : 'newest'
+
+type State = { game?: string; year?: number; order: VodOrder }
+const state: State = { game, year, order }
+const base = `${channelPath(channel.slug)}/`
+
+function query(next: State) {
+  const out = new URLSearchParams()
+  if (next.game) out.set('game', next.game)
+  if (next.year) out.set('year', String(next.year))
+  if (next.order !== 'newest') out.set('sort', next.order)
+  const s = out.toString()
+  return s ? `?${s}` : ''
+}
+/** A link to page 1 with some filters changed. */
+const href = (changes: Partial<State>) =>
+  `${base}${query({ ...state, ...changes })}`
+
+const yearRange = (y: number | undefined): VodFilter =>
+  y
+    ? {
+        from: new Date(Date.UTC(y, 0, 1)),
+        to: new Date(Date.UTC(y + 1, 0, 1)),
+      }
+    : {}
+const filter: VodFilter = {
+  channelId: channel.id,
+  gameSlug: game,
+  ...yearRange(year),
+}
+const filtered = !!(game || year)
+
+// ---- Data -------------------------------------------------------------------
+
 const pageSize = SITE.VODS_PER_PAGE
-const [vods, total, shows] = await Promise.all([
-  listVods(
-    { channelId: channel.id },
-    { limit: pageSize, offset: (currentPage - 1) * pageSize },
-  ),
-  countVods({ channelId: channel.id }),
-  getShows({ channelId: channel.id }),
-])
+const [vods, total, allCount, shows, gameCounts, yearCounts] =
+  await Promise.all([
+    listVods(filter, {
+      limit: pageSize,
+      offset: (currentPage - 1) * pageSize,
+      order,
+    }),
+    countVods(filter),
+    filtered ? countVods({ channelId: channel.id }) : undefined,
+    getShows({ channelId: channel.id }),
+    // Each facet's counts ignore its own filter, so the other choices stay.
+    countVodsByGame({ channelId: channel.id, ...yearRange(year) }),
+    countVodsByYear({ channelId: channel.id, gameSlug: game }),
+  ])
+const vodCount = allCount ?? total
 const lastPage = Math.max(1, Math.ceil(total / pageSize))
 if (currentPage > lastPage) return new Response(null, { status: 404 })
+
+// Keep a selected value listed even when it no longer has results.
+const ensure = (options: FacetCount[], value: string | undefined) =>
+  value && !options.some((o) => o.value === value)
+    ? [{ value, label: value, count: 0 }, ...options]
+    : options
+
+const yearValue = year ? String(year) : undefined
+const filters = [
+  {
+    id: 'game',
+    label: 'Game',
+    anyLabel: 'Any game',
+    value: game,
+    options: ensure(gameCounts, game),
+    hrefFor: (v: string | undefined) => href({ game: v }),
+  },
+  {
+    id: 'year',
+    label: 'Year',
+    anyLabel: 'Any year',
+    value: yearValue,
+    options: ensure(yearCounts, yearValue),
+    hrefFor: (v: string | undefined) =>
+      href({ year: v ? Number(v) : undefined }),
+  },
+  {
+    id: 'sort',
+    label: 'Sort',
+    anyLabel: 'Newest first',
+    value: order === 'oldest' ? 'oldest' : undefined,
+    options: [{ value: 'oldest', label: 'Oldest first' }],
+    hrefFor: (v: string | undefined) =>
+      href({ order: v === 'oldest' ? 'oldest' : 'newest' }),
+  },
+]
+const clearHref = base
+const hasFilters = filtered || order !== 'newest'
 ---
 
 <Layout
@@ -47,14 +146,17 @@ if (currentPage > lastPage) return new Response(null, { status: 404 })
   }
   image={channel.bannerUrl ?? channel.avatarUrl ?? vods[0]?.thumbnailUrl}
   headerOverlay
+  noindex={hasFilters}
   className="gap-y-0"
 >
   <ChannelHero
     channel={channel}
     tab="vods"
-    vodCount={total}
+    vodCount={vodCount}
     showCount={shows.length}
     fallbackImage={vods[0]?.thumbnailUrl}
+    filters={filters}
+    clearHref={hasFilters ? clearHref : undefined}
   />
 
   <Container class="py-8">
@@ -63,6 +165,16 @@ if (currentPage > lastPage) return new Response(null, { status: 404 })
         {vods.map((vod) => (
           <VodCard vod={vod} />
         ))}
+      </div>
+    ) : filtered ? (
+      <div class="flex flex-col items-center py-16 text-center">
+        <p class="mb-4 text-muted-foreground">No VODs match these filters.</p>
+        <a
+          href={clearHref}
+          class="rounded-lg bg-secondary px-4 py-2 text-sm font-medium transition-colors hover:bg-secondary/70"
+        >
+          Clear filters
+        </a>
       </div>
     ) : (
       <p class="py-16 text-center text-muted-foreground">
@@ -75,7 +187,8 @@ if (currentPage > lastPage) return new Response(null, { status: 404 })
         <PaginationComponent
           currentPage={currentPage}
           totalPages={lastPage}
-          baseUrl={`${channelPath(channel.slug)}/`}
+          baseUrl={base}
+          query={query(state)}
           client:load
         />
       </div>
