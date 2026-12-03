@@ -16,15 +16,11 @@ const { class: className } = Astro.props
   aria-label={SITE.TITLE}
 >
   <span class="logo-mark relative inline-block h-5 sm:h-6">
-    <img
-      src="/static/logo-transparent.png"
-      alt=""
-      width="48"
-      height="28"
-      class="logo-face block h-full w-auto"
-      loading="eager"
-      decoding="async"
-    />
+    <span
+      class="logo-face glyph block aspect-465/203 h-full"
+      style="--glyph: url(/static/logo-transparent.png)"
+      aria-hidden="true"
+    ></span>
     <span class="logo-tv" aria-hidden="true">
       tv
     </span>

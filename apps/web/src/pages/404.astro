@@ -8,7 +8,12 @@ import { cn } from '@/lib/utils'
 
 <Layout title="404" description={SITE.DESCRIPTION}>
   <section class="flex flex-col h-screen items-center justify-center text-center gap-6">
-    <img src="/static/x_x.png" alt="404" class="h-12" />
+    <span
+      role="img"
+      aria-label="404"
+      class="glyph aspect-512/198 h-12"
+      style="--glyph: url(/static/x_x.png)"
+    ></span>
     <div class="max-w-md">
       <p>
         Umm... nothing is here...

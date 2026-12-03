@@ -2,9 +2,9 @@
   owoTV theme tokens.
 
   This file follows the shadcn/ui theming format, so a theme copied from
-  ui.shadcn.com/themes or tweakcn.com can replace the `:root` and `.dark`
-  blocks below as-is. The site renders with `class="dark"` on <html>, so the
-  `.dark` palette is the one in use.
+  ui.shadcn.com/themes or tweakcn.com can replace the `:root` (light) and
+  `.dark` blocks below as-is. The theme switcher in the header toggles the
+  `dark` class on <html>.
 
   Non-shadcn tokens:
     --brand       Highlight color for links, active states and search matches.
@@ -26,8 +26,50 @@
     'Liberation Mono', 'Courier New', monospace;
 }
 
-/* owoTV has no light palette, so light mode mirrors the dark one. */
-:root,
+/* Light */
+:root {
+  --background: oklch(0.985 0.003 293);
+  --foreground: oklch(0.2 0.012 293);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.012 293);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.012 293);
+  --primary: oklch(0.21 0.012 293);
+  --primary-foreground: oklch(0.985 0.004 91.5);
+  --secondary: oklch(0.955 0.005 293);
+  --secondary-foreground: oklch(0.2 0.012 293);
+  --muted: oklch(0.945 0.006 293);
+  --muted-foreground: oklch(0.5 0.016 293);
+  --accent: oklch(0.935 0.008 293);
+  --accent-foreground: oklch(0.2 0.012 293);
+  --destructive: oklch(0.577 0.245 27.3);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(0.905 0.007 293);
+  --input: oklch(0.88 0.009 293);
+  --ring: oklch(0.6 0.2 352.2);
+
+  --brand: oklch(0.58 0.21 352.2);
+  --brand-foreground: oklch(0.985 0.004 91.5);
+  --additive: oklch(0.55 0.13 158.3);
+  --additive-foreground: oklch(0.985 0 0);
+
+  --chart-1: oklch(0.58 0.21 352.2);
+  --chart-2: oklch(0.55 0.13 158.3);
+  --chart-3: oklch(0.55 0.15 250);
+  --chart-4: oklch(0.72 0.16 75);
+  --chart-5: oklch(0.52 0.2 300);
+
+  --sidebar: oklch(0.975 0.004 293);
+  --sidebar-foreground: oklch(0.2 0.012 293);
+  --sidebar-primary: oklch(0.58 0.21 352.2);
+  --sidebar-primary-foreground: oklch(0.985 0.004 91.5);
+  --sidebar-accent: oklch(0.935 0.008 293);
+  --sidebar-accent-foreground: oklch(0.2 0.012 293);
+  --sidebar-border: oklch(0.905 0.007 293);
+  --sidebar-ring: oklch(0.6 0.2 352.2);
+}
+
+/* Dark */
 .dark {
   --background: oklch(0.14 0.007 293.5);
   --foreground: oklch(0.927 0.005 91.5);

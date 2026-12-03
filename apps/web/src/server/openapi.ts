@@ -618,7 +618,7 @@ export function openApiSpec(origin: string) {
 }
 
 export const docsHtml = `<!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -638,9 +638,22 @@ ${themeCss}
     <div id="app"></div>
     <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.76.0"></script>
     <script>
+      // Same preference the main site's theme switcher stores.
+      const themePreference = (() => {
+        try {
+          const value = localStorage.getItem('theme')
+          if (value === 'light' || value === 'dark') return value
+        } catch {}
+        return 'system'
+      })()
+      const isDark =
+        themePreference === 'dark' ||
+        (themePreference === 'system' &&
+          window.matchMedia('(prefers-color-scheme: dark)').matches)
+      document.documentElement.classList.toggle('dark', isDark)
       Scalar.createApiReference('#app', {
         url: '/api/openapi.json',
-        forceDarkModeState: 'dark',
+        forceDarkModeState: isDark ? 'dark' : 'light',
         hideDarkModeToggle: true,
         hideClientButton: true,
         showDeveloperTools: 'never',
@@ -651,7 +664,8 @@ ${themeCss}
             --scalar-font: var(--font-sans);
             --scalar-font-code: var(--font-mono);
           }
-          .dark-mode {
+          .dark-mode,
+          .light-mode {
             --scalar-background-1: var(--background);
             --scalar-background-2: var(--card);
             --scalar-background-3: var(--muted);
@@ -665,7 +679,8 @@ ${themeCss}
           .generate-sdk-button,
           .explore-scalar-cta,
           .explore-scalar-headline { display: none !important; }
-          .dark-mode .sidebar { --scalar-sidebar-background-1: var(--background); }
+          .dark-mode .sidebar,
+          .light-mode .sidebar { --scalar-sidebar-background-1: var(--background); }
         \`,
       })
     </script>

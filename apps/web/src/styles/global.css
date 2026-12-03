@@ -91,6 +91,10 @@
     @apply border-border outline-ring/50;
   }
 
+  html {
+    color-scheme: light;
+  }
+
   .dark {
     color-scheme: dark;
   }
@@ -110,4 +114,20 @@
   ::selection {
     background-color: color-mix(in oklab, var(--brand) 25%, transparent);
   }
+}
+
+/* Set briefly while switching themes so colors change in one frame. */
+.disable-transitions,
+.disable-transitions * {
+  transition: none !important;
+}
+
+/*
+  Single-color artwork (the logo, the 404 face) drawn as a mask so it takes
+  the theme's foreground color. Set the image with `--glyph`.
+*/
+.glyph {
+  display: inline-block;
+  background-color: var(--foreground);
+  mask: var(--glyph) center / contain no-repeat;
 }
