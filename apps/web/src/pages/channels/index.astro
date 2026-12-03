@@ -4,6 +4,7 @@ import ChannelAvatar from '@/components/channels/ChannelAvatar.astro'
 import { SITE } from '@/consts'
 import Layout from '@/layouts/Layout.astro'
 import { channelPath, listChannelSummaries } from '@/lib/channels'
+import { cn } from '@/lib/utils'
 
 const channels = await listChannelSummaries()
 ---
@@ -26,20 +27,37 @@ const channels = await listChannelSummaries()
         <li>
           <a
             href={channelPath(channel.slug)}
-            class="group flex h-full flex-col items-center gap-3 rounded-2xl border border-border/50 bg-card/40 p-5 text-center transition-colors hover:border-primary/60 hover:bg-card/70"
+            class="group relative isolate flex h-full flex-col items-center gap-3 overflow-hidden rounded-2xl border border-border/50 bg-card p-5 text-center outline-none transition-colors hover:border-primary/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/50"
           >
+            {(channel.bannerUrl ?? channel.avatarUrl) && (
+              <img
+                src={channel.bannerUrl ?? channel.avatarUrl}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                class={cn(
+                  'absolute inset-0 -z-10 h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105',
+                  channel.bannerUrl
+                    ? 'opacity-70'
+                    : 'scale-125 opacity-40 blur-xl group-hover:scale-[1.3]',
+                )}
+              />
+            )}
+            <div class="absolute inset-0 -z-10 bg-linear-to-t from-card via-card/85 to-card/40"></div>
             <ChannelAvatar
               channel={channel}
-              class="size-20 text-2xl ring-2 ring-border/60 transition-all group-hover:ring-primary sm:size-24"
+              class="size-20 text-2xl shadow-xl ring-2 ring-border/60 transition-all group-hover:ring-primary sm:size-24"
             />
-            <span class="w-full truncate font-semibold">
-              {channel.displayName}
-            </span>
-            <span class="text-xs text-muted-foreground">
-              {channel.vodCount} VOD{channel.vodCount === 1 ? '' : 's'}
-              {channel.showCount > 0 &&
-                ` • ${channel.showCount} show${channel.showCount === 1 ? '' : 's'}`}
-            </span>
+            <div class="w-full min-w-0">
+              <span class="block truncate font-semibold leading-tight">
+                {channel.displayName}
+              </span>
+              <span class="mt-0.5 block text-xs text-muted-foreground">
+                {channel.vodCount} VOD{channel.vodCount === 1 ? '' : 's'}
+                {channel.showCount > 0 &&
+                  ` • ${channel.showCount} show${channel.showCount === 1 ? '' : 's'}`}
+              </span>
+            </div>
           </a>
         </li>
       ))}
