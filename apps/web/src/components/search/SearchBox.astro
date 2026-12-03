@@ -54,7 +54,7 @@ const KIND_ICONS: Record<DocKind, string> = {
     <div class="group/q flex h-11 min-w-0 flex-1 items-center gap-3 rounded-xl border border-foreground/[0.06] bg-background/70 pr-2 pl-3.5 transition focus-within:border-ring/50 focus-within:ring-3 focus-within:ring-ring/15">
       <Icon
         name="lucide:search"
-        class="size-4 shrink-0 text-muted-foreground transition-colors group-focus-within/q:text-accent"
+        class="size-4 shrink-0 text-muted-foreground transition-colors group-focus-within/q:text-brand"
       />
       <input
         type="search"
@@ -95,7 +95,7 @@ const KIND_ICONS: Record<DocKind, string> = {
     >
       <Icon name="lucide:sliders-horizontal" class="size-4" />
       {activeCount > 0 && (
-        <span class="grid h-4 min-w-4 place-items-center rounded-full bg-accent/15 px-1 text-[0.6875rem] leading-none text-accent tabular-nums">
+        <span class="grid h-4 min-w-4 place-items-center rounded-pill bg-brand/15 px-1 text-[0.6875rem] leading-none text-brand tabular-nums">
           {activeCount}
         </span>
       )}
@@ -103,7 +103,7 @@ const KIND_ICONS: Record<DocKind, string> = {
     <button
       type="submit"
       aria-label="Search"
-      class="inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-accent px-3.5 text-sm font-semibold text-background transition outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card sm:px-5"
+      class="inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-brand px-3.5 text-sm font-semibold text-background transition outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card sm:px-5"
     >
       <span class="hidden sm:inline">Search</span>
       <Icon name="lucide:arrow-right" class="size-4 sm:hidden" />
@@ -284,14 +284,14 @@ const KIND_ICONS: Record<DocKind, string> = {
   }
 
   .filters-toggle {
-    border-color: hsl(var(--foreground) / 0.08);
-    color: hsl(var(--muted-foreground));
+    border-color: color-mix(in oklab, var(--foreground) 8%, transparent);
+    color: var(--muted-foreground);
   }
 
   .filters-toggle:hover,
   .filters-toggle[aria-expanded='true'] {
-    background-color: hsl(var(--foreground) / 0.07);
-    color: hsl(var(--foreground));
+    background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+    color: var(--foreground);
   }
 
   @media (prefers-reduced-motion: reduce) {

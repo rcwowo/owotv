@@ -23,7 +23,7 @@ import { Icon } from 'astro-icon/components'
     >
       <Icon
         name="lucide:search"
-        class="size-4 shrink-0 text-muted-foreground transition-colors group-focus-within/form:text-accent"
+        class="size-4 shrink-0 text-muted-foreground transition-colors group-focus-within/form:text-brand"
       />
       <input
         type="search"
@@ -184,7 +184,7 @@ import { Icon } from 'astro-icon/components'
         seg.hit
           ? h(
               'mark',
-              { class: 'bg-transparent font-semibold text-accent' },
+              { class: 'bg-transparent font-semibold text-brand' },
               seg.text,
             )
           : seg.text,
@@ -234,7 +234,7 @@ import { Icon } from 'astro-icon/components'
           'span',
           {
             class:
-              'flex size-10 shrink-0 flex-col items-center justify-center rounded-lg bg-accent/10 leading-none text-accent ring-1 ring-accent/25',
+              'flex size-10 shrink-0 flex-col items-center justify-center rounded-lg bg-brand/10 leading-none text-brand ring-1 ring-brand/25',
           },
           h(
             'span',
@@ -470,7 +470,7 @@ import { Icon } from 'astro-icon/components'
               'span',
               {
                 class:
-                  'shrink-0 rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground',
+                  'shrink-0 rounded-pill border border-border bg-secondary/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground',
               },
               KIND_LABELS[doc.kind].one,
             )
@@ -865,9 +865,9 @@ import { Icon } from 'astro-icon/components'
     gap: 0.5rem;
     height: 2.25rem;
     padding: 0 0.5rem 0 0.75rem;
-    border: 1px solid hsl(var(--border) / 0.6);
-    border-radius: 0.625rem;
-    background-color: hsl(var(--secondary) / 0.4);
+    border: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+    border-radius: calc(var(--radius) * 1.25);
+    background-color: color-mix(in oklab, var(--secondary) 40%, transparent);
     transition:
       border-color 0.2s ease,
       background-color 0.2s ease,
@@ -876,9 +876,9 @@ import { Icon } from 'astro-icon/components'
   }
 
   .search-form:focus-within {
-    border-color: hsl(var(--ring) / 0.55);
-    background-color: hsl(var(--secondary) / 0.7);
-    box-shadow: 0 0 0 3px hsl(var(--ring) / 0.15);
+    border-color: color-mix(in oklab, var(--ring) 55%, transparent);
+    background-color: color-mix(in oklab, var(--secondary) 70%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 15%, transparent);
   }
 
   .search-input {
@@ -888,11 +888,11 @@ import { Icon } from 'astro-icon/components'
     background: transparent;
     outline: none;
     font-size: 0.875rem;
-    color: hsl(var(--foreground));
+    color: var(--foreground);
   }
 
   .search-input::placeholder {
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
   }
 
   .search-input::-webkit-search-cancel-button {
@@ -901,13 +901,13 @@ import { Icon } from 'astro-icon/components'
 
   .search-kbd {
     flex-shrink: 0;
-    border: 1px solid hsl(var(--border));
-    border-radius: 0.3rem;
-    background-color: hsl(var(--background));
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) * 0.6);
+    background-color: var(--background);
     padding: 0.05rem 0.4rem;
     font-family: var(--font-mono);
     font-size: 0.65rem;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
   }
 
   .site-search.has-value .search-kbd,
@@ -930,16 +930,16 @@ import { Icon } from 'astro-icon/components'
   }
 
   .search-popover :global(.search-option[aria-selected='true']) {
-    background-color: hsl(var(--secondary));
+    background-color: var(--secondary);
   }
 
   .search-popover
     :global(.search-option[aria-selected='true'] .search-option-title) {
-    color: hsl(var(--accent));
+    color: var(--brand);
   }
 
   .search-popover :global(.search-see-all[aria-selected='true']) {
-    background-color: hsl(var(--accent) / 0.1);
+    background-color: color-mix(in oklab, var(--brand) 10%, transparent);
   }
 
   /* Desktop: inline box with a dropdown. */
@@ -965,12 +965,12 @@ import { Icon } from 'astro-icon/components'
       z-index: 60;
       width: min(32rem, calc(100vw - 2rem));
       max-height: min(36rem, calc(100dvh - 5rem));
-      border: 1px solid hsl(var(--border));
-      border-radius: 1rem;
-      background-color: hsl(var(--popover));
+      border: 1px solid var(--border);
+      border-radius: calc(var(--radius) * 2);
+      background-color: var(--popover);
       box-shadow:
-        0 24px 64px hsl(250 15% 2% / 0.55),
-        0 4px 14px hsl(250 15% 2% / 0.3);
+        0 24px 64px rgb(0 0 0 / 0.55),
+        0 4px 14px rgb(0 0 0 / 0.3);
       animation: search-pop 0.16s ease-out;
     }
   }
@@ -988,7 +988,7 @@ import { Icon } from 'astro-icon/components'
       flex-direction: column;
       width: 100vw;
       height: 100dvh;
-      background-color: hsl(var(--background));
+      background-color: var(--background);
       animation: search-sheet 0.18s ease-out;
     }
 
@@ -1012,7 +1012,7 @@ import { Icon } from 'astro-icon/components'
 
     .search-popover {
       flex: 1;
-      border-top: 1px solid hsl(var(--border) / 0.6);
+      border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
       padding-bottom: env(safe-area-inset-bottom);
     }
   }
@@ -1022,14 +1022,14 @@ import { Icon } from 'astro-icon/components'
   }
 
   :global(html[data-header-overlay]) .search-form {
-    border-color: hsl(var(--border) / 0.5);
-    background-color: hsl(var(--secondary) / 0.45);
+    border-color: color-mix(in oklab, var(--border) 50%, transparent);
+    background-color: color-mix(in oklab, var(--secondary) 45%, transparent);
   }
 
   :global(html[data-header-overlay]) .search-trigger {
-    border-color: hsl(var(--border) / 0.5);
-    background-color: hsl(var(--secondary) / 0.45);
-    color: hsl(var(--foreground) / 0.75);
+    border-color: color-mix(in oklab, var(--border) 50%, transparent);
+    background-color: color-mix(in oklab, var(--secondary) 45%, transparent);
+    color: color-mix(in oklab, var(--foreground) 75%, transparent);
   }
 
   @keyframes search-pop {

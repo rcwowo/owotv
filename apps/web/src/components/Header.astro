@@ -81,52 +81,52 @@ const links = (await isMultiChannel())
   }
 
   :global(html[data-header-overlay]) .nav-link {
-    color: hsl(var(--foreground) / 0.82);
+    color: color-mix(in oklab, var(--foreground) 82%, transparent);
   }
 
   :global(html[data-header-overlay]) .nav-link:hover {
-    color: hsl(var(--foreground));
-    background-color: hsl(var(--secondary) / 0.55);
+    color: var(--foreground);
+    background-color: color-mix(in oklab, var(--secondary) 55%, transparent);
   }
 
   :global(.header-menu-trigger) {
     border-style: solid;
     border-width: 1px;
-    border-color: hsl(var(--border) / 0.6);
-    background-color: hsl(var(--secondary) / 0.4);
-    color: hsl(var(--muted-foreground));
+    border-color: color-mix(in oklab, var(--border) 60%, transparent);
+    background-color: color-mix(in oklab, var(--secondary) 40%, transparent);
+    color: var(--muted-foreground);
   }
 
   :global(.header-menu-trigger:hover),
   :global(.header-menu-trigger[data-state='open']) {
-    background-color: hsl(var(--secondary) / 0.6);
-    color: hsl(var(--foreground));
+    background-color: color-mix(in oklab, var(--secondary) 60%, transparent);
+    color: var(--foreground);
   }
 
   :global(html[data-header-overlay] .header-menu-trigger) {
-    border-color: hsl(var(--border) / 0.5);
-    background-color: hsl(var(--secondary) / 0.45);
-    color: hsl(var(--foreground) / 0.75);
+    border-color: color-mix(in oklab, var(--border) 50%, transparent);
+    background-color: color-mix(in oklab, var(--secondary) 45%, transparent);
+    color: color-mix(in oklab, var(--foreground) 75%, transparent);
   }
 
   :global(html[data-header-overlay] .header-menu-trigger:hover) {
-    color: hsl(var(--foreground));
-    background-color: hsl(var(--secondary) / 0.6);
+    color: var(--foreground);
+    background-color: color-mix(in oklab, var(--secondary) 60%, transparent);
   }
 
   :global([data-nav-link].is-active) {
-    background-color: hsl(var(--secondary) / 0.8);
-    color: hsl(var(--foreground));
+    background-color: color-mix(in oklab, var(--secondary) 80%, transparent);
+    color: var(--foreground);
   }
 
   :global([data-nav-link].is-active:hover) {
-    background-color: hsl(var(--secondary) / 0.8);
-    color: hsl(var(--foreground));
+    background-color: color-mix(in oklab, var(--secondary) 80%, transparent);
+    color: var(--foreground);
   }
 
   :global(html[data-header-overlay] [data-nav-link].is-active) {
-    background-color: hsl(var(--secondary) / 0.65);
-    color: hsl(var(--foreground));
+    background-color: color-mix(in oklab, var(--secondary) 65%, transparent);
+    color: var(--foreground);
   }
 </style>
 

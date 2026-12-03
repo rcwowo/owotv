@@ -37,7 +37,7 @@ const searchable = options.length > 10
   class={cn(
     'group/menu inline-flex h-8 max-w-52 items-center gap-1.5 rounded-lg border pr-2 pl-2.5 text-[0.8125rem] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
     selected
-      ? 'border-accent/35 bg-accent/15 text-accent hover:bg-accent/20'
+      ? 'border-brand/35 bg-brand/15 text-brand hover:bg-brand/20'
       : 'border-foreground/[0.07] bg-foreground/[0.03] text-foreground/75 hover:bg-foreground/[0.07] hover:text-foreground',
   )}
 >
@@ -78,7 +78,7 @@ const searchable = options.length > 10
         >
           <span class="min-w-0 flex-1 truncate">{row.label}</span>
           {row.value === selected?.value ? (
-            <Icon name="lucide:check" class="size-4 shrink-0 text-accent" />
+            <Icon name="lucide:check" class="size-4 shrink-0 text-brand" />
           ) : (
             row.count !== undefined && (
               <span class="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -101,12 +101,12 @@ const searchable = options.length > 10
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    border: 1px solid hsl(var(--foreground) / 0.08);
-    border-radius: 0.75rem;
-    background-color: hsl(var(--popover));
+    border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
+    border-radius: calc(var(--radius) * 1.5);
+    background-color: var(--popover);
     padding: 0.25rem;
-    color: hsl(var(--foreground));
-    box-shadow: 0 20px 48px hsl(250 15% 2% / 0.6);
+    color: var(--foreground);
+    box-shadow: 0 20px 48px rgb(0 0 0 / 0.6);
   }
 
   /* Browsers without anchor positioning show the menu centred on screen. */

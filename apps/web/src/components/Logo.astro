@@ -45,7 +45,7 @@ const { class: className } = Astro.props
     font-weight: 700;
     line-height: 1;
     letter-spacing: -0.03em;
-    color: hsl(var(--accent));
+    color: var(--brand);
     pointer-events: none;
     transform-origin: bottom left;
     transition:
@@ -61,7 +61,7 @@ const { class: className } = Astro.props
   .logo:hover .logo-tv,
   .logo:focus-visible .logo-tv {
     transform: translateY(-1px);
-    text-shadow: 0 0 14px hsl(var(--accent) / 0.55);
+    text-shadow: 0 0 14px color-mix(in oklab, var(--brand) 55%, transparent);
   }
 
   .logo:active .logo-mark {

@@ -31,11 +31,11 @@ const isEpisode = doc.kind === 'episode'
     )}
     <div class="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2">
       {isEpisode ? (
-        <span class="rounded-full border border-white/10 bg-black/60 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-white backdrop-blur-sm">
+        <span class="rounded-pill border border-white/10 bg-black/60 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-white backdrop-blur-sm">
           Episode
         </span>
       ) : hasChat ? (
-        <span class="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+        <span class="inline-flex items-center gap-1 rounded-pill border border-white/10 bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
           <Icon name="lucide:message-square" class="size-3 opacity-80" />
           Chat
         </span>
@@ -43,7 +43,7 @@ const isEpisode = doc.kind === 'episode'
         <span />
       )}
       {doc.duration && (
-        <span class="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/60 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm">
+        <span class="inline-flex items-center gap-1 rounded-pill border border-white/10 bg-black/60 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm">
           <Icon name="lucide:clock" class="size-3 opacity-80" />
           {doc.duration}
         </span>
@@ -63,7 +63,7 @@ const isEpisode = doc.kind === 'episode'
       />
     )}
     <div class="min-w-0 flex-1 space-y-1">
-      <h3 class="line-clamp-2 leading-snug font-medium transition-colors group-hover:text-accent">
+      <h3 class="line-clamp-2 leading-snug font-medium transition-colors group-hover:text-brand">
         <Highlight text={doc.title} terms={terms} />
       </h3>
       <p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
@@ -97,6 +97,6 @@ const isEpisode = doc.kind === 'episode'
   p > * + *::before {
     content: '·';
     margin-right: 0.375rem;
-    color: hsl(var(--muted-foreground) / 0.6);
+    color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
   }
 </style>

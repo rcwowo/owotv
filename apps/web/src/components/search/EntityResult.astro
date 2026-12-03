@@ -21,7 +21,7 @@ const date = doc.at !== undefined ? new Date(doc.at) : undefined
 
 <a
   href={doc.href}
-  class="group flex items-center gap-3.5 rounded-2xl border border-border/60 bg-card/60 p-3 outline-none transition-colors hover:border-accent/35 hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+  class="group flex items-center gap-3.5 rounded-2xl border border-border/60 bg-card/60 p-3 outline-none transition-colors hover:border-brand/35 hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
 >
   {doc.kind === 'channel' && (
     <span class="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-lg font-bold ring-1 ring-border">
@@ -63,7 +63,7 @@ const date = doc.at !== undefined ? new Date(doc.at) : undefined
     </span>
   )}
   {doc.kind === 'month' && date && (
-    <span class="flex size-14 shrink-0 flex-col items-center justify-center rounded-xl bg-accent/10 leading-none text-accent ring-1 ring-accent/25">
+    <span class="flex size-14 shrink-0 flex-col items-center justify-center rounded-xl bg-brand/10 leading-none text-brand ring-1 ring-brand/25">
       <span class="text-xs font-bold tracking-wide uppercase">
         {MONTHS[date.getUTCMonth()]!.slice(0, 3)}
       </span>
@@ -75,7 +75,7 @@ const date = doc.at !== undefined ? new Date(doc.at) : undefined
     <span class="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
       {KIND_LABELS[doc.kind].one}
     </span>
-    <span class="truncate font-display text-base leading-tight font-bold transition-colors group-hover:text-accent">
+    <span class="truncate font-display text-base leading-tight font-bold transition-colors group-hover:text-brand">
       <Highlight text={doc.title} terms={terms} />
     </span>
     {meta && <span class="truncate text-xs text-muted-foreground">{meta}</span>}

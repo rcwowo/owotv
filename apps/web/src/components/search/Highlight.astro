@@ -11,7 +11,7 @@ const { text, terms } = Astro.props
 
 {highlight(text, terms).map((segment) =>
   segment.hit ? (
-    <mark class="bg-transparent font-semibold text-accent">{segment.text}</mark>
+    <mark class="bg-transparent font-semibold text-brand">{segment.text}</mark>
   ) : (
     segment.text
   ),

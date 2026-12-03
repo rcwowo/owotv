@@ -124,7 +124,7 @@ const {
 
   .content-row-section .content-row-scroll:hover,
   .content-row-section .content-row-scroll:focus-within {
-    scrollbar-color: hsl(var(--border)) transparent;
+    scrollbar-color: var(--border) transparent;
   }
 
   /* Firefox draws the bar too close to the content */
@@ -150,7 +150,7 @@ const {
   }
 
   .content-row-section .content-row-scroll::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--border));
+    background-color: var(--border);
     border-radius: 9999px;
     opacity: 0;
     transition:

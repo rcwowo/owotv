@@ -333,7 +333,7 @@ const clearHref = href({
               {popularGames.map((doc) => (
                 <a
                   href={`/search?${new URLSearchParams({ q: doc.title })}`}
-                  class="rounded-full border border-border bg-secondary/40 px-3 py-1 text-sm transition-colors hover:border-accent/40 hover:bg-accent/10"
+                  class="rounded-pill border border-border bg-secondary/40 px-3 py-1 text-sm transition-colors hover:border-brand/40 hover:bg-brand/10"
                 >
                   {doc.title}
                 </a>
@@ -472,24 +472,24 @@ const clearHref = href({
     min-width: 2.25rem;
     height: 2.25rem;
     place-items: center;
-    border-radius: 0.5rem;
+    border-radius: var(--radius);
     padding: 0 0.5rem;
     font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     transition:
       background-color 0.15s ease,
       color 0.15s ease;
   }
 
   .page-link:hover {
-    background-color: hsl(var(--secondary));
-    color: hsl(var(--foreground));
+    background-color: var(--secondary);
+    color: var(--foreground);
   }
 
   .page-link.is-current {
-    background-color: hsl(var(--accent) / 0.15);
-    color: hsl(var(--accent));
+    background-color: color-mix(in oklab, var(--brand) 15%, transparent);
+    color: var(--brand);
     font-weight: 600;
   }
 </style>

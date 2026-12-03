@@ -1,3 +1,4 @@
+import themeCss from '@/styles/theme.css?raw'
 import {
   apiChannel,
   apiEpisode,
@@ -617,7 +618,7 @@ export function openApiSpec(origin: string) {
 }
 
 export const docsHtml = `<!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -629,6 +630,9 @@ export const docsHtml = `<!doctype html>
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Roboto+Mono&display=swap"
       rel="stylesheet"
     />
+    <style>
+${themeCss}
+    </style>
   </head>
   <body>
     <div id="app"></div>
@@ -644,24 +648,24 @@ export const docsHtml = `<!doctype html>
         withDefaultFonts: false,
         customCss: \`
           :root {
-            --scalar-font: Outfit, ui-sans-serif, system-ui, sans-serif;
-            --scalar-font-code: 'Roboto Mono', ui-monospace, monospace;
+            --scalar-font: var(--font-sans);
+            --scalar-font-code: var(--font-mono);
           }
           .dark-mode {
-            --scalar-background-1: hsl(250 15% 4%);
-            --scalar-background-2: hsl(250 12% 7%);
-            --scalar-background-3: hsl(250 10% 12%);
-            --scalar-border-color: hsl(250 10% 14%);
-            --scalar-color-1: hsl(45 10% 90%);
-            --scalar-color-2: hsl(250 5% 65%);
-            --scalar-color-3: hsl(250 5% 50%);
-            --scalar-color-accent: hsl(330 80% 65%);
-            --scalar-background-accent: hsl(330 80% 65% / 0.1);
+            --scalar-background-1: var(--background);
+            --scalar-background-2: var(--card);
+            --scalar-background-3: var(--muted);
+            --scalar-border-color: var(--input);
+            --scalar-color-1: var(--foreground);
+            --scalar-color-2: color-mix(in oklab, var(--muted-foreground), var(--foreground) 25%);
+            --scalar-color-3: var(--muted-foreground);
+            --scalar-color-accent: var(--brand);
+            --scalar-background-accent: color-mix(in oklab, var(--brand) 10%, transparent);
           }
           .generate-sdk-button,
           .explore-scalar-cta,
           .explore-scalar-headline { display: none !important; }
-          .dark-mode .sidebar { --scalar-sidebar-background-1: hsl(250 15% 4%); }
+          .dark-mode .sidebar { --scalar-sidebar-background-1: var(--background); }
         \`,
       })
     </script>

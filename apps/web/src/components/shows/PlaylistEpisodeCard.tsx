@@ -48,7 +48,7 @@ export function PlaylistEpisodeCard({
         ) : (
           <>
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition-opacity duration-300 ease-out group-hover:opacity-100">
-              <div className="bg-primary/90 text-primary-foreground scale-90 rounded-full p-1.5 opacity-0 shadow-lg transition-[opacity,transform] duration-300 ease-out group-hover:scale-100 group-hover:opacity-100">
+              <div className="bg-primary/90 text-primary-foreground rounded-pill scale-90 p-1.5 opacity-0 shadow-lg transition-[opacity,transform] duration-300 ease-out group-hover:scale-100 group-hover:opacity-100">
                 <Play className="size-4 fill-current" />
               </div>
             </div>

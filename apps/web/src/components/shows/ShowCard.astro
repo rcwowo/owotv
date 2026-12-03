@@ -30,13 +30,13 @@ const { show, showChannel = false } = Astro.props
       <h3 class="mb-2 text-xl font-bold tracking-tight text-white">
         {show.title}
       </h3>
-      <p class="mb-4 line-clamp-2 text-sm text-gray-200">{show.description}</p>
-      <div class="flex items-center gap-3 text-xs font-medium text-gray-300">
-        <span class="rounded-full border border-white/10 bg-black/55 px-2.5 py-1 text-white backdrop-blur-sm">
+      <p class="mb-4 line-clamp-2 text-sm text-white/85">{show.description}</p>
+      <div class="flex items-center gap-3 text-xs font-medium text-white/75">
+        <span class="rounded-pill border border-white/10 bg-black/55 px-2.5 py-1 text-white backdrop-blur-sm">
           {show.seasons.length} Season{show.seasons.length !== 1 && 's'}
         </span>
         {showChannel && (
-          <span class="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/55 py-0.5 pl-0.5 pr-2.5 text-white backdrop-blur-sm">
+          <span class="inline-flex items-center gap-1.5 rounded-pill border border-white/10 bg-black/55 py-0.5 pl-0.5 pr-2.5 text-white backdrop-blur-sm">
             <ChannelAvatar channel={show.channel} class="size-5 text-[10px]" />
             {show.channel.displayName}
           </span>
