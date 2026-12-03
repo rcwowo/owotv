@@ -123,17 +123,17 @@ const recentGames = games.slice(0, 12)
       ))}
     </ContentRow>
 
-    {multiChannel && <ChannelShowcase channels={channels} />}
-
-    {!multiChannel && shows.length > 0 && (
+    {shows.length > 0 && (
       <ContentRow title="Featured Shows" viewAllHref="/shows">
         {shows.map((show) => (
           <div class="content-row-card">
-            <ShowCard show={show} />
+            <ShowCard show={show} showChannel={multiChannel} />
           </div>
         ))}
       </ContentRow>
     )}
+
+    {multiChannel && <ChannelShowcase channels={channels} />}
 
     <ContentRow title="Recently Played Games" viewAllHref="/games">
       {recentGames.map((game) => (
