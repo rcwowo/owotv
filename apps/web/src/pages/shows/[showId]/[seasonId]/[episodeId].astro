@@ -22,7 +22,11 @@ const youtubeId = getYouTubeVideoID(episode.videoUrl)
     <!-- Top Navigation Bar -->
     <div class="flex items-center justify-between border-b bg-background p-4">
       <a
-        href={`/shows/${show.id}`}
+        href={
+          season === show.seasons[0]
+            ? `/shows/${show.id}`
+            : `/shows/${show.id}?season=${season.id}`
+        }
         class={buttonVariants({ variant: 'outline', size: 'sm' })}
       >
         <Icon name="lucide:chevron-left" class="md:mr-2 size-4" />

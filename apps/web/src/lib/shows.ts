@@ -7,6 +7,7 @@ export interface Episode {
   title: string
   thumbnailUrl: string
   videoUrl: string
+  durationS: number
   duration: string
   airDate: Date
 }
@@ -67,6 +68,7 @@ export async function getShows(
               title: e.title,
               thumbnailUrl: e.thumbnailUrl ?? youtubeThumbnail(e.videoRef),
               videoUrl: `https://youtu.be/${e.videoRef}`,
+              durationS: e.durationS,
               duration: formatDuration(e.durationS),
               airDate: e.airedAt,
             })),

@@ -1,10 +1,13 @@
 ---
 import Breadcrumbs from '@/components/Breadcrumbs.astro'
+import Container from '@/components/Container.astro'
 import ChannelAvatar from '@/components/channels/ChannelAvatar.astro'
 import EpisodeCard from '@/components/shows/EpisodeCard.astro'
+import ShowLogo from '@/components/shows/ShowLogo.astro'
 import Layout from '@/layouts/Layout.astro'
 import { channelPath, isMultiChannel } from '@/lib/channels'
-import { getShow } from '@/lib/shows'
+import { episodeCount, getShow } from '@/lib/shows'
+import { cn } from '@/lib/utils'
 import { Icon } from 'astro-icon/components'
 
 const [show, multiChannel] = await Promise.all([
@@ -12,64 +15,259 @@ const [show, multiChannel] = await Promise.all([
   isMultiChannel(),
 ])
 if (!show) return new Response(null, { status: 404 })
+
+// `?season=` picks the open tab, so a season can be linked to directly.
+const seasonParam = Astro.url.searchParams.get('season')
+const selected =
+  show.seasons.find((s) => s.id === seasonParam) ?? show.seasons[0]
+const seasonHref = (id: string) =>
+  id === show.seasons[0]?.id
+    ? `/shows/${show.id}`
+    : `/shows/${show.id}?season=${id}`
+
+const seasonCount = show.seasons.length
+const episodes = episodeCount(show)
+
+// Every episode in watch order, with its "S1 E2" style label.
+const ordered = show.seasons.flatMap((season, s) =>
+  season.episodes.map((episode, e) => ({
+    season,
+    episode,
+    label: seasonCount > 1 ? `S${s + 1} E${e + 1}` : `Episode ${e + 1}`,
+  })),
+)
+type Entry = (typeof ordered)[number]
+const episodeHref = ({ season, episode }: Entry) =>
+  `/shows/${show.id}/${season.id}/${episode.id}`
+const first = ordered[0]
+const latest = ordered.reduce<Entry | undefined>(
+  (a, b) => (!a || b.episode.airDate > a.episode.airDate ? b : a),
+  undefined,
+)
+// Only worth pointing at when it isn't where Play already goes.
+const latestTile = latest && latest !== first ? latest : undefined
+
+const years = [...new Set(ordered.map((e) => e.episode.airDate.getFullYear()))]
+const yearRange = years.length
+  ? years.length > 1
+    ? `${Math.min(...years)}–${Math.max(...years)}`
+    : `${years[0]}`
+  : undefined
+const totalS = ordered.reduce((sum, e) => sum + e.episode.durationS, 0)
+const runtime =
+  totalS >= 3600
+    ? `${Math.floor(totalS / 3600)}h ${Math.round((totalS % 3600) / 60)}m`
+    : totalS > 0
+      ? `${Math.round(totalS / 60)}m`
+      : undefined
+
+const facts = [
+  yearRange,
+  `${seasonCount} season${seasonCount === 1 ? '' : 's'}`,
+  `${episodes} episode${episodes === 1 ? '' : 's'}`,
+  runtime,
+].filter(Boolean)
+
+const formatDate = (date: Date) =>
+  date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+const pill =
+  'inline-flex h-10 items-center gap-2 rounded-pill px-5 text-sm font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:h-11 sm:px-6'
 ---
 
-<Layout title={show.title} description={show.description}>
-  <main class="mx-auto max-w-(--breakpoint-xl) px-4 sm:px-6 lg:px-8">
-    <div class="py-4">
+<Layout
+  title={show.title}
+  description={show.description}
+  image={show.coverUrl || undefined}
+  headerOverlay
+  className="gap-y-0"
+>
+  {/* Hero Section */}
+  <section class="relative isolate overflow-hidden">
+    <div class="absolute inset-0 -z-10">
+      {show.coverUrl ? (
+        <img
+          src={show.coverUrl}
+          alt=""
+          fetchpriority="high"
+          class="h-full w-full scale-110 object-cover blur-[6px] saturate-125"
+        />
+      ) : (
+        <div class="h-full w-full bg-linear-to-br from-brand/30 via-card to-background"></div>
+      )}
+      {/* Fades into the page below, and darkens behind the show's details so
+          the art stays brightest around the latest episode. */}
+      <div class="absolute inset-0 bg-background/35"></div>
+      <div class="absolute inset-0 bg-linear-to-t from-background via-background/75 to-background/30 lg:via-background/60"></div>
+      <div class="absolute inset-0 bg-linear-to-r from-background/95 via-background/55 to-transparent max-lg:hidden"></div>
+    </div>
+
+    {/* The header floats over the art here, so this makes up its height
+        (3.5rem and a 1px border) to keep the breadcrumbs 1rem below it, where
+        they sit on every other page. */}
+    <Container class="flex min-h-[min(80vh,46rem)] flex-col pt-[calc(3.5rem+1px+1rem)] pb-10 sm:pb-12">
       <Breadcrumbs
         items={[{ label: 'Shows', href: '/shows' }, { label: show.title }]}
       />
-    </div>
-    {/* Hero Section */}
-    <div class="relative mt-4 h-[40vh] min-h-[400px] w-full">
-      <div class="absolute inset-0">
-        <img
-          src={show.coverUrl}
-          alt={show.title}
-          class="h-full w-full object-cover opacity-20 blur-md"
-        />
-      </div>
 
-      <div class="flex h-full flex-col justify-between">
-        <div class="flex flex-col justify-center items-center text-center h-full space-y-1 p-8 z-10">
-          <img
-            src={show.logoUrl}
-            alt={show.title}
-            class="h-40 object-contain mb-6"
-          />
-          <h1 class="text-4xl font-bold tracking-tight md:text-5xl">
-            {show.title}
-          </h1>
-          <p class="max-w-2xl text-lg text-muted-foreground">
-            {show.description}
-          </p>
-          <div class="flex items-center gap-4 pt-4">
-            {multiChannel && (
-              <a
-                href={channelPath(show.channel.slug)}
-                class="flex items-center gap-2 text-sm font-medium hover:text-primary"
-              >
-                <ChannelAvatar channel={show.channel} class="size-6 text-xs" />
-                {show.channel.displayName}
-              </a>
+      <div class="mt-auto grid items-end gap-10 pt-16 lg:grid-cols-[minmax(0,1fr)_auto]">
+        <div class="flex max-w-2xl flex-col items-center text-center lg:items-start lg:text-left">
+          <h1 class="w-full font-display text-4xl font-extrabold tracking-tight md:text-5xl">
+            {show.logoUrl ? (
+              <ShowLogo src={show.logoUrl} alt={show.title} />
+            ) : (
+              show.title
             )}
-            <div class="flex items-center gap-2 text-sm text-muted-foreground">
-              <Icon name="lucide:layers" class="size-4" />
-              {show.seasons.length} Seasons
-            </div>
+          </h1>
+
+          <div class="mt-6 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 text-sm font-semibold text-foreground/70 lg:justify-start">
+            {multiChannel && (
+              <>
+                <a
+                  href={channelPath(show.channel.slug)}
+                  class="inline-flex items-center gap-2 text-foreground transition-colors hover:text-brand"
+                >
+                  <ChannelAvatar
+                    channel={show.channel}
+                    class="size-6 text-xs"
+                  />
+                  {show.channel.displayName}
+                </a>
+                <span aria-hidden="true" class="text-foreground/35">
+                  •
+                </span>
+              </>
+            )}
+            {facts.map((fact, i) => (
+              <>
+                {i > 0 && (
+                  <span aria-hidden="true" class="text-foreground/35">
+                    •
+                  </span>
+                )}
+                <span class="tabular-nums">{fact}</span>
+              </>
+            ))}
           </div>
+
+          {show.description && (
+            <p class="mt-4 line-clamp-4 text-base text-foreground/85 sm:text-lg">
+              {show.description}
+            </p>
+          )}
+
+          {first && (
+            <div class="mt-7 flex flex-wrap justify-center gap-3 lg:justify-start">
+              <a
+                href={episodeHref(first)}
+                class={cn(
+                  pill,
+                  'bg-primary text-primary-foreground shadow-lg hover:bg-primary/90',
+                )}
+              >
+                <Icon name="lucide:play" class="size-4 fill-current" />
+                Play {first.label}
+              </a>
+              {latestTile && (
+                <a
+                  href={episodeHref(latestTile)}
+                  class={cn(
+                    pill,
+                    'border border-foreground/10 bg-foreground/10 text-foreground backdrop-blur-sm hover:bg-foreground/15 lg:hidden',
+                  )}
+                >
+                  <Icon name="lucide:sparkles" class="size-4" />
+                  Latest episode
+                </a>
+              )}
+            </div>
+          )}
         </div>
+
+        {latestTile && (
+          <a
+            href={episodeHref(latestTile)}
+            class="group hidden w-80 shrink-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring lg:block xl:w-96"
+          >
+            <p class="mb-2 text-xs font-semibold tracking-wide text-foreground/70 uppercase">
+              Latest episode
+            </p>
+            <div class="relative aspect-video overflow-hidden rounded-xl border border-white/10 shadow-2xl">
+              <img
+                src={latestTile.episode.thumbnailUrl}
+                alt=""
+                class="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+              />
+              <div class="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+                <span class="rounded-pill bg-primary/90 p-2.5 text-primary-foreground shadow-lg">
+                  <Icon name="lucide:play" class="size-6 fill-current" />
+                </span>
+              </div>
+              <span class="absolute right-2 bottom-2 rounded-pill border border-white/10 bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                {latestTile.episode.duration}
+              </span>
+            </div>
+            <p class="mt-3 line-clamp-2 leading-tight font-semibold transition-colors group-hover:text-brand">
+              {latestTile.episode.title}
+            </p>
+            <p class="mt-1 text-xs text-foreground/70">
+              {latestTile.label} • {formatDate(latestTile.episode.airDate)}
+            </p>
+          </a>
+        )}
       </div>
-    </div>
+    </Container>
+  </section>
+
+  <Container>
     {/* Episodes Section */}
-    <div class="container py-12">
-      <div class="space-y-12">
-        {show.seasons.map((season) => (
-          <div class="space-y-6">
-            <h2 class="border-b pb-2 text-2xl font-semibold tracking-tight">
-              {season.title}
-            </h2>
+    <section id="episodes" class="scroll-mt-20 pt-4 pb-12" data-season-tabs>
+      {seasonCount > 1 ? (
+        <div
+          role="tablist"
+          aria-label="Seasons"
+          class="season-tabs -mx-4 mb-8 flex gap-6 overflow-x-auto border-b border-border px-4 [scrollbar-width:none] sm:mx-0 sm:px-0"
+        >
+          {show.seasons.map((season) => {
+            const isSelected = season === selected
+            return (
+              <a
+                href={seasonHref(season.id)}
+                role="tab"
+                id={`season-tab-${season.id}`}
+                aria-controls={`season-panel-${season.id}`}
+                aria-selected={isSelected ? 'true' : 'false'}
+                tabindex={isSelected ? 0 : -1}
+                data-season={season.id}
+                class="season-tab relative -mb-px shrink-0 border-b-2 border-transparent pt-1 pb-3 text-base font-semibold text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground sm:text-lg"
+              >
+                {season.title}
+              </a>
+            )
+          })}
+        </div>
+      ) : (
+        selected && (
+          <h2 class="mb-6 border-b pb-2 text-2xl font-semibold tracking-tight">
+            {selected.title}
+          </h2>
+        )
+      )}
+
+      {show.seasons.map((season) => (
+        <div
+          role={seasonCount > 1 ? 'tabpanel' : undefined}
+          id={`season-panel-${season.id}`}
+          aria-labelledby={
+            seasonCount > 1 ? `season-tab-${season.id}` : undefined
+          }
+          hidden={season !== selected}
+          data-season-panel={season.id}
+        >
+          {season.episodes.length > 0 ? (
             <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {season.episodes.map((episode) => (
                 <EpisodeCard
@@ -78,9 +276,80 @@ if (!show) return new Response(null, { status: 404 })
                 />
               ))}
             </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  </main>
+          ) : (
+            <p class="py-12 text-center text-muted-foreground">
+              No episodes in {season.title} yet.
+            </p>
+          )}
+        </div>
+      ))}
+
+      {seasonCount === 0 && (
+        <p class="py-12 text-center text-muted-foreground">No episodes yet.</p>
+      )}
+    </section>
+  </Container>
 </Layout>
+
+<style>
+  .season-tab[aria-selected='true'] {
+    color: var(--foreground);
+    border-color: var(--brand);
+  }
+
+  .season-tab:focus-visible {
+    box-shadow: inset 0 -2px 0 var(--ring);
+  }
+</style>
+
+<script>
+  // Tabs are links, so they work without JS. With it, switching stays on the
+  // page and the URL follows along.
+  function init() {
+    const root = document.querySelector<HTMLElement>('[data-season-tabs]')
+    if (!root || root.dataset.ready) return
+    root.dataset.ready = 'true'
+
+    const tabs = [...root.querySelectorAll<HTMLAnchorElement>('[role="tab"]')]
+    if (!tabs.length) return
+
+    function select(tab: HTMLAnchorElement, focus = false) {
+      for (const t of tabs) {
+        const on = t === tab
+        t.setAttribute('aria-selected', String(on))
+        t.tabIndex = on ? 0 : -1
+        const panel = root!.querySelector<HTMLElement>(
+          `[data-season-panel="${t.dataset.season}"]`,
+        )
+        if (panel) panel.hidden = !on
+      }
+      if (focus) tab.focus()
+      tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      history.replaceState(history.state, '', tab.href)
+    }
+
+    for (const tab of tabs) {
+      tab.addEventListener('click', (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button)
+          return
+        event.preventDefault()
+        select(tab)
+      })
+      tab.addEventListener('keydown', (event) => {
+        const i = tabs.indexOf(tab)
+        const next = {
+          ArrowRight: tabs[(i + 1) % tabs.length],
+          ArrowLeft: tabs[(i - 1 + tabs.length) % tabs.length],
+          Home: tabs[0],
+          End: tabs[tabs.length - 1],
+        }[event.key]
+        if (!next) return
+        event.preventDefault()
+        select(next, true)
+      })
+    }
+  }
+
+  init()
+  document.addEventListener('astro:page-load', init)
+</script>
