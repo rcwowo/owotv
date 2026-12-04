@@ -1,0 +1,57 @@
+---
+import Container from '@/components/Container.astro'
+import FilterBar from '@/components/search/FilterBar.astro'
+import { countGames, countVods } from '@/lib/data'
+import type { FilterBarFilter } from '@/lib/listing'
+import { countShows } from '@/lib/shows'
+
+interface Props {
+  tab: 'vods' | 'games' | 'shows'
+  title: string
+  filters: FilterBarFilter[]
+  /** Link that drops every filter; "Clear all" shows when set. */
+  clearHref?: string
+}
+
+const { tab, title, filters, clearHref } = Astro.props
+const [vodCount, gameCount, showCount] = await Promise.all([
+  countVods(),
+  countGames(),
+  countShows(),
+])
+const tabs = [
+  {
+    label: 'VODs',
+    icon: 'lucide:video',
+    count: vodCount,
+    href: '/vods',
+    selected: tab === 'vods',
+  },
+  {
+    label: 'Games',
+    icon: 'lucide:gamepad-2',
+    count: gameCount,
+    href: '/games',
+    selected: tab === 'games',
+  },
+  {
+    label: 'Shows',
+    icon: 'lucide:tv',
+    count: showCount,
+    href: '/shows',
+    selected: tab === 'shows',
+  },
+]
+---
+
+<Container class="space-y-6 pt-8 pb-6 sm:pt-10">
+  <h1 class="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
+    {title}
+  </h1>
+  <FilterBar
+    tabsLabel="Browse by"
+    tabs={tabs}
+    filters={filters}
+    clearHref={clearHref}
+  />
+</Container>

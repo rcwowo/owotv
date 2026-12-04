@@ -4,12 +4,15 @@ import {
   and,
   asc,
   count,
+  countDistinct,
   desc,
   eq,
   gte,
+  inArray,
   lt,
   max,
   sql,
+  sum,
   type SQL,
 } from 'drizzle-orm'
 
@@ -42,6 +45,7 @@ export interface VodSummary {
 
 export interface GameSummary extends GameRef {
   vodCount: number
+  totalS: number
   latestAt: Date
 }
 
@@ -113,6 +117,7 @@ function toSummary(row: VodRow): VodSummary {
 
 export interface VodFilter {
   channelId?: number
+  channelSlug?: string
   gameSlug?: string
   from?: Date
   to?: Date
@@ -121,22 +126,43 @@ export interface VodFilter {
 function vodWhere(filter: VodFilter): SQL | undefined {
   return and(
     filter.channelId ? eq(vods.channelId, filter.channelId) : undefined,
+    filter.channelSlug
+      ? inArray(
+          vods.channelId,
+          db()
+            .select({ id: channels.id })
+            .from(channels)
+            .where(eq(channels.slug, filter.channelSlug)),
+        )
+      : undefined,
     filter.gameSlug ? eq(games.slug, filter.gameSlug) : undefined,
     filter.from ? gte(vods.streamedAt, filter.from) : undefined,
     filter.to ? lt(vods.streamedAt, filter.to) : undefined,
   )
 }
 
-export type VodOrder = 'newest' | 'oldest'
+export type VodOrder = 'newest' | 'oldest' | 'longest' | 'shortest'
+
+const vodOrderBy = (order: VodOrder = 'newest') => {
+  switch (order) {
+    case 'oldest':
+      return [asc(vods.streamedAt), asc(vods.id)]
+    case 'longest':
+      return [desc(vods.durationS), desc(vods.streamedAt), desc(vods.id)]
+    case 'shortest':
+      return [asc(vods.durationS), desc(vods.streamedAt), desc(vods.id)]
+    default:
+      return [desc(vods.streamedAt), desc(vods.id)]
+  }
+}
 
 export async function listVods(
   filter: VodFilter = {},
   page?: { limit: number; offset?: number; order?: VodOrder },
 ): Promise<VodSummary[]> {
-  const dir = page?.order === 'oldest' ? asc : desc
   const query = selectVods()
     .where(vodWhere(filter))
-    .orderBy(dir(vods.streamedAt), dir(vods.id))
+    .orderBy(...vodOrderBy(page?.order))
   const rows = page
     ? await query.limit(page.limit).offset(page.offset ?? 0)
     : await query
@@ -158,6 +184,29 @@ export interface FacetCount {
   count: number
 }
 
+/** What a facet counts: matching VODs, or the distinct games among them. */
+export type FacetMeasure = 'vods' | 'games'
+
+const measureOf = (measure: FacetMeasure) =>
+  measure === 'games' ? countDistinct(vods.primaryGameId) : count()
+
+/** How many VODs (or games) matching `filter` there are per channel. */
+export async function countVodsByChannel(
+  filter: VodFilter = {},
+  measure: FacetMeasure = 'vods',
+): Promise<FacetCount[]> {
+  const n = measureOf(measure)
+  const rows = await db()
+    .select({ value: channels.slug, label: channels.displayName, count: n })
+    .from(vods)
+    .innerJoin(channels, eq(vods.channelId, channels.id))
+    .leftJoin(games, eq(vods.primaryGameId, games.id))
+    .where(vodWhere(filter))
+    .groupBy(channels.id)
+    .orderBy(desc(n), asc(channels.displayName))
+  return rows.filter((r) => r.count > 0)
+}
+
 /** How many VODs matching `filter` there are per game, most first. */
 export async function countVodsByGame(
   filter: VodFilter = {},
@@ -172,19 +221,22 @@ export async function countVodsByGame(
   return rows
 }
 
-/** How many VODs matching `filter` there are per year, newest first. */
+/** How many VODs (or games) matching `filter` there are per year, newest first. */
 export async function countVodsByYear(
   filter: VodFilter = {},
+  measure: FacetMeasure = 'vods',
 ): Promise<FacetCount[]> {
   const year = sql<string>`strftime('%Y', ${vods.streamedAt}, 'unixepoch')`
   const rows = await db()
-    .select({ year, count: count() })
+    .select({ year, count: measureOf(measure) })
     .from(vods)
     .leftJoin(games, eq(vods.primaryGameId, games.id))
     .where(vodWhere(filter))
     .groupBy(year)
     .orderBy(desc(year))
-  return rows.map(({ year, count }) => ({ value: year, label: year, count }))
+  return rows
+    .filter((r) => r.count > 0)
+    .map(({ year, count }) => ({ value: year, label: year, count }))
 }
 
 export async function getVod(slug: string) {
@@ -192,20 +244,61 @@ export async function getVod(slug: string) {
   return row ? toSummary(row) : undefined
 }
 
-export async function listGames(): Promise<GameSummary[]> {
-  const rows = await db()
+export type GameOrder = 'recent' | 'streams' | 'hours' | 'name'
+
+const gameOrderBy = (order: GameOrder = 'recent') => {
+  switch (order) {
+    case 'streams':
+      return [desc(count(vods.id)), desc(max(vods.streamedAt))]
+    case 'hours':
+      return [desc(sum(vods.durationS)), desc(max(vods.streamedAt))]
+    case 'name':
+      return [asc(sql`${games.name} collate nocase`), asc(games.id)]
+    default:
+      return [desc(max(vods.streamedAt)), asc(games.id)]
+  }
+}
+
+/**
+ * Games with at least one VOD matching `filter`. Counts and dates only
+ * consider those VODs.
+ */
+export async function listGames(
+  filter: VodFilter = {},
+  page?: { limit: number; offset?: number; order?: GameOrder },
+): Promise<GameSummary[]> {
+  const query = db()
     .select({
       slug: games.slug,
       name: games.name,
       coverUrl: games.coverUrl,
       vodCount: count(vods.id),
+      totalS: sum(vods.durationS).mapWith(Number),
       latestAt: max(vods.streamedAt),
     })
     .from(games)
     .innerJoin(vods, eq(vods.primaryGameId, games.id))
+    .where(vodWhere(filter))
     .groupBy(games.id)
-    .orderBy(desc(max(vods.streamedAt)))
-  return rows.map((r) => ({ ...r, latestAt: r.latestAt ?? new Date(0) }))
+    .orderBy(...gameOrderBy(page?.order))
+  const rows = page
+    ? await query.limit(page.limit).offset(page.offset ?? 0)
+    : await query
+  return rows.map((r) => ({
+    ...r,
+    totalS: r.totalS ?? 0,
+    latestAt: r.latestAt ?? new Date(0),
+  }))
+}
+
+/** How many games have at least one VOD matching `filter`. */
+export async function countGames(filter: VodFilter = {}): Promise<number> {
+  const [row] = await db()
+    .select({ n: countDistinct(vods.primaryGameId) })
+    .from(vods)
+    .leftJoin(games, eq(vods.primaryGameId, games.id))
+    .where(vodWhere(filter))
+  return row?.n ?? 0
 }
 
 export async function getGame(slug: string): Promise<GameRef | undefined> {

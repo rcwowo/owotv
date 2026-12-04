@@ -1,5 +1,5 @@
 import { channels, episodes, seasons, shows } from '@owotv/db'
-import { asc } from 'drizzle-orm'
+import { asc, count, eq } from 'drizzle-orm'
 import { db, formatDuration, youtubeThumbnail, type ChannelRef } from './data'
 
 export interface Episode {
@@ -74,6 +74,45 @@ export async function getShows(
     }))
 }
 
+export async function countShows(filter: { channelId?: number } = {}) {
+  const [row] = await db()
+    .select({ n: count() })
+    .from(shows)
+    .where(filter.channelId ? eq(shows.channelId, filter.channelId) : undefined)
+  return row?.n ?? 0
+}
+
 export async function getShow(slug: string) {
   return (await getShows()).find((s) => s.id === slug)
+}
+
+export const SHOW_SORTS = {
+  featured: 'Featured',
+  latest: 'Latest episode',
+  name: 'Name (A–Z)',
+  episodes: 'Most episodes',
+} as const
+export type ShowOrder = keyof typeof SHOW_SORTS
+
+const episodesOf = (show: Show) => show.seasons.flatMap((s) => s.episodes)
+
+/** When the show's newest episode aired, in ms. 0 when it has none. */
+export const latestAired = (show: Show) =>
+  Math.max(0, ...episodesOf(show).map((e) => e.airDate.getTime()))
+
+export const episodeCount = (show: Show) => episodesOf(show).length
+
+/** `shows` in the given order. "featured" keeps the curated order. */
+export function sortShows(shows: Show[], order: ShowOrder = 'featured') {
+  const sorted = [...shows]
+  switch (order) {
+    case 'latest':
+      return sorted.sort((a, b) => latestAired(b) - latestAired(a))
+    case 'name':
+      return sorted.sort((a, b) => a.title.localeCompare(b.title))
+    case 'episodes':
+      return sorted.sort((a, b) => episodeCount(b) - episodeCount(a))
+    default:
+      return sorted
+  }
 }

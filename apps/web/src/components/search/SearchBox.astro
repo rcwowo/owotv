@@ -1,8 +1,9 @@
 ---
 import { SITE } from '@/consts'
+import type { FilterBarFilter } from '@/lib/listing'
 import { KIND_LABELS, type DocKind } from '@/lib/search/engine'
 import { Icon } from 'astro-icon/components'
-import FilterBar, { type FilterBarFilter } from './FilterBar.astro'
+import FilterBar from './FilterBar.astro'
 
 interface Props {
   q: string

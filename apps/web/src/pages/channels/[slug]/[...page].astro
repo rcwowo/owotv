@@ -1,9 +1,9 @@
 ---
 import ChannelHero from '@/components/channels/ChannelHero.astro'
 import Container from '@/components/Container.astro'
-import PaginationComponent from '@/components/ui/pagination'
+import EmptyState from '@/components/EmptyState.astro'
+import InfiniteFeed from '@/components/InfiniteFeed.astro'
 import VodCard from '@/components/vods/VodCard.astro'
-import { SITE } from '@/consts'
 import Layout from '@/layouts/Layout.astro'
 import { channelPath, getChannelForPage } from '@/lib/channels'
 import {
@@ -11,187 +11,107 @@ import {
   countVodsByGame,
   countVodsByYear,
   listVods,
-  type FacetCount,
-  type VodFilter,
-  type VodOrder,
 } from '@/lib/data'
-import { getShows } from '@/lib/shows'
+import {
+  VODS_PAGE_SIZE,
+  isVodListFiltered,
+  readPage,
+  readVodListState,
+  vodListFilter,
+  vodListMenus,
+  vodListSearch,
+  yearRange,
+  type VodListState,
+} from '@/lib/listing'
+import { countShows } from '@/lib/shows'
 
 const pageParam = Astro.params.page
-const currentPage = pageParam === undefined ? 1 : Number(pageParam)
-if (!Number.isInteger(currentPage) || currentPage < 1 || pageParam === '1') {
-  return new Response(null, { status: 404 })
+if (pageParam !== undefined) {
+  const n = Number(pageParam)
+  if (!Number.isInteger(n) || n < 1) return new Response(null, { status: 404 })
 }
 
 const found = await getChannelForPage(Astro.params.slug ?? '')
 if (!found) return new Response(null, { status: 404 })
 const { channel, redirect } = found
-if (redirect) {
-  const rest = pageParam ? `/${pageParam}` : ''
-  return Astro.redirect(
-    `${channelPath(redirect)}${rest}${Astro.url.search}`,
-    301,
-  )
-}
+const base = channelPath(channel.slug)
 
-// ---- Filters from the URL ---------------------------------------------------
+// Lists used to be split into /channels/x/2, /channels/x/3 and so on.
+if (redirect || pageParam) {
+  const url = new URL(Astro.url)
+  url.pathname = base
+  if (pageParam && pageParam !== '1') url.searchParams.set('page', pageParam)
+  return Astro.redirect(`${url.pathname}${url.search}`, 301)
+}
 
 const params = Astro.url.searchParams
-const game = params.get('game')?.trim().toLowerCase() || undefined
-const yearParam = Number(params.get('year'))
-const year =
-  Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= 2099
-    ? yearParam
-    : undefined
-const order: VodOrder = params.get('sort') === 'oldest' ? 'oldest' : 'newest'
+// The path already picks the channel.
+const state: VodListState = { ...readVodListState(params), channel: undefined }
+const page = readPage(params)
+const filtered = isVodListFiltered(state)
+const href = (next: VodListState, p?: number) =>
+  `${base}${vodListSearch(next, p)}`
+const filter = { ...vodListFilter(state), channelId: channel.id }
 
-type State = { game?: string; year?: number; order: VodOrder }
-const state: State = { game, year, order }
-const base = `${channelPath(channel.slug)}/`
-
-function query(next: State) {
-  const out = new URLSearchParams()
-  if (next.game) out.set('game', next.game)
-  if (next.year) out.set('year', String(next.year))
-  if (next.order !== 'newest') out.set('sort', next.order)
-  const s = out.toString()
-  return s ? `?${s}` : ''
-}
-/** A link to page 1 with some filters changed. */
-const href = (changes: Partial<State>) =>
-  `${base}${query({ ...state, ...changes })}`
-
-const yearRange = (y: number | undefined): VodFilter =>
-  y
-    ? {
-        from: new Date(Date.UTC(y, 0, 1)),
-        to: new Date(Date.UTC(y + 1, 0, 1)),
-      }
-    : {}
-const filter: VodFilter = {
-  channelId: channel.id,
-  gameSlug: game,
-  ...yearRange(year),
-}
-const filtered = !!(game || year)
-
-// ---- Data -------------------------------------------------------------------
-
-const pageSize = SITE.VODS_PER_PAGE
-const [vods, total, allCount, shows, gameCounts, yearCounts] =
-  await Promise.all([
-    listVods(filter, {
-      limit: pageSize,
-      offset: (currentPage - 1) * pageSize,
-      order,
-    }),
-    countVods(filter),
-    filtered ? countVods({ channelId: channel.id }) : undefined,
-    getShows({ channelId: channel.id }),
-    // Each facet's counts ignore its own filter, so the other choices stay.
-    countVodsByGame({ channelId: channel.id, ...yearRange(year) }),
-    countVodsByYear({ channelId: channel.id, gameSlug: game }),
-  ])
+const [rows, total, allCount, showCount, games, years] = await Promise.all([
+  listVods(filter, { limit: page * VODS_PAGE_SIZE + 1, order: state.sort }),
+  countVods(filter),
+  filtered ? countVods({ channelId: channel.id }) : undefined,
+  countShows({ channelId: channel.id }),
+  // Each menu's counts ignore its own filter, so the other choices stay.
+  countVodsByGame({ channelId: channel.id, ...yearRange(state.year) }),
+  countVodsByYear({ channelId: channel.id, gameSlug: state.game }),
+])
+const hasMore = rows.length > page * VODS_PAGE_SIZE
+const vods = rows.slice(0, page * VODS_PAGE_SIZE)
 const vodCount = allCount ?? total
-const lastPage = Math.max(1, Math.ceil(total / pageSize))
-if (currentPage > lastPage) return new Response(null, { status: 404 })
 
-// Keep a selected value listed even when it no longer has results.
-const ensure = (options: FacetCount[], value: string | undefined) =>
-  value && !options.some((o) => o.value === value)
-    ? [{ value, label: value, count: 0 }, ...options]
-    : options
-
-const yearValue = year ? String(year) : undefined
-const filters = [
-  {
-    id: 'game',
-    label: 'Game',
-    anyLabel: 'Any game',
-    value: game,
-    options: ensure(gameCounts, game),
-    hrefFor: (v: string | undefined) => href({ game: v }),
-  },
-  {
-    id: 'year',
-    label: 'Year',
-    anyLabel: 'Any year',
-    value: yearValue,
-    options: ensure(yearCounts, yearValue),
-    hrefFor: (v: string | undefined) =>
-      href({ year: v ? Number(v) : undefined }),
-  },
-  {
-    id: 'sort',
-    label: 'Sort',
-    anyLabel: 'Newest first',
-    value: order === 'oldest' ? 'oldest' : undefined,
-    options: [{ value: 'oldest', label: 'Oldest first' }],
-    hrefFor: (v: string | undefined) =>
-      href({ order: v === 'oldest' ? 'oldest' : 'newest' }),
-  },
-]
+const filters = vodListMenus(state, href, { games, years })
 const clearHref = base
-const hasFilters = filtered || order !== 'newest'
+const changed = filtered || state.sort !== 'newest'
 ---
 
 <Layout
-  title={
-    currentPage > 1
-      ? `${channel.displayName} - Page ${currentPage}`
-      : channel.displayName
-  }
+  title={channel.displayName}
   description={
     channel.description || `Archived Twitch streams from ${channel.displayName}`
   }
   image={channel.bannerUrl ?? channel.avatarUrl ?? vods[0]?.thumbnailUrl}
   headerOverlay
-  noindex={hasFilters}
+  noindex={changed || page > 1}
   className="gap-y-0"
 >
   <ChannelHero
     channel={channel}
     tab="vods"
     vodCount={vodCount}
-    showCount={shows.length}
+    showCount={showCount}
     fallbackImage={vods[0]?.thumbnailUrl}
     filters={filters}
-    clearHref={hasFilters ? clearHref : undefined}
+    clearHref={changed ? clearHref : undefined}
   />
 
   <Container class="py-8">
     {vods.length > 0 ? (
-      <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <InfiniteFeed
+        src={`/feeds/vods${vodListSearch({ ...state, channel: channel.slug })}`}
+        page={page}
+        hasMore={hasMore}
+        nextHref={href(state, page + 1)}
+        noun="VODs"
+        class="gap-4 md:grid-cols-2 lg:grid-cols-3"
+      >
         {vods.map((vod) => (
           <VodCard vod={vod} />
         ))}
-      </div>
-    ) : filtered ? (
-      <div class="flex flex-col items-center py-16 text-center">
-        <p class="mb-4 text-muted-foreground">No VODs match these filters.</p>
-        <a
-          href={clearHref}
-          class="rounded-lg bg-secondary px-4 py-2 text-sm font-medium transition-colors hover:bg-secondary/70"
-        >
-          Clear filters
-        </a>
-      </div>
+      </InfiniteFeed>
     ) : (
-      <p class="py-16 text-center text-muted-foreground">
-        No VODs archived yet.
-      </p>
-    )}
-
-    {lastPage > 1 && (
-      <div class="pt-6">
-        <PaginationComponent
-          currentPage={currentPage}
-          totalPages={lastPage}
-          baseUrl={base}
-          query={query(state)}
-          client:load
-        />
-      </div>
+      <EmptyState
+        message={
+          filtered ? 'No VODs match these filters.' : 'No VODs archived yet.'
+        }
+        clearHref={filtered ? clearHref : undefined}
+      />
     )}
   </Container>
 </Layout>

@@ -1,9 +1,8 @@
 ---
 import Container from '@/components/Container.astro'
-import FilterBar, {
-  type FilterBarFilter,
-} from '@/components/search/FilterBar.astro'
+import FilterBar from '@/components/search/FilterBar.astro'
 import { channelPath } from '@/lib/channels'
+import type { FilterBarFilter } from '@/lib/listing'
 import { cn } from '@/lib/utils'
 import type { ApiChannel } from '@owotv/shared'
 import ChannelAvatar from './ChannelAvatar.astro'

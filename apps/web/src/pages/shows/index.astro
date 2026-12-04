@@ -1,28 +1,79 @@
 ---
-import Breadcrumbs from '@/components/Breadcrumbs.astro'
+import BrowseHeader from '@/components/BrowseHeader.astro'
+import Container from '@/components/Container.astro'
+import EmptyState from '@/components/EmptyState.astro'
 import ShowCard from '@/components/shows/ShowCard.astro'
 import { SITE } from '@/consts'
 import Layout from '@/layouts/Layout.astro'
-import { isMultiChannel } from '@/lib/channels'
-import { getShows } from '@/lib/shows'
+import type { FacetCount } from '@/lib/data'
+import {
+  readShowListState,
+  showListMenus,
+  showListSearch,
+  type ShowListState,
+} from '@/lib/listing'
+import { getShows, sortShows } from '@/lib/shows'
 
-const [shows, multiChannel] = await Promise.all([getShows(), isMultiChannel()])
+const state = readShowListState(Astro.url.searchParams)
+const href = (next: ShowListState) => `/shows${showListSearch(next)}`
+
+const allShows = await getShows()
+const shows = sortShows(
+  state.channel
+    ? allShows.filter((s) => s.channel.slug === state.channel)
+    : allShows,
+  state.sort,
+)
+
+// Channels that have shows, most shows first.
+const byChannel = new Map<string, FacetCount>()
+for (const { channel } of allShows) {
+  const entry = byChannel.get(channel.slug) ?? {
+    value: channel.slug,
+    label: channel.displayName,
+    count: 0,
+  }
+  entry.count++
+  byChannel.set(channel.slug, entry)
+}
+const channels = [...byChannel.values()].sort(
+  (a, b) => b.count - a.count || a.label.localeCompare(b.label),
+)
+const multiChannel = channels.length > 1 || !!state.channel
+
+const filters = showListMenus(state, href, {
+  channels: multiChannel ? channels : undefined,
+})
+const clearHref = '/shows'
+const changed = !!state.channel || state.sort !== 'featured'
 ---
 
 <Layout
   title="Shows"
   description={`Curated shows created and produced by ${SITE.TITLE}`}
+  noindex={changed}
 >
-  <main class="mx-auto max-w-(--breakpoint-xl) px-4 sm:px-6 lg:px-8">
-    <div class="py-4 space-y-4">
-      <Breadcrumbs items={[{ label: 'Shows' }]} />
-      <h1 class="text-4xl font-bold tracking-tight">Shows</h1>
-    </div>
+  <BrowseHeader
+    tab="shows"
+    title="Shows"
+    filters={allShows.length > 1 ? filters : []}
+    clearHref={changed ? clearHref : undefined}
+  />
 
-    <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      {shows.map((show) => (
-        <ShowCard show={show} showChannel={multiChannel} />
-      ))}
-    </div>
-  </main>
+  <Container class="pb-12">
+    {shows.length > 0 ? (
+      <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {shows.map((show) => (
+          <ShowCard show={show} showChannel={multiChannel && !state.channel} />
+        ))}
+      </div>
+    ) : (
+      <EmptyState
+        message={
+          state.channel ? 'No shows match these filters.' : 'No shows yet.'
+        }
+        clearHref={state.channel ? clearHref : undefined}
+      />
+    )}
+  </Container>
 </Layout>

@@ -9,7 +9,6 @@ export type Site = {
   TITLE: string
   DESCRIPTION: string
   EMAIL: string
-  VODS_PER_PAGE: number
 }
 
 export type Link = {
@@ -22,11 +21,12 @@ export const SITE: Site = {
   DESCRIPTION:
     'A fully featured archive of my past livestreams. Complete with chat replay and other features.',
   EMAIL: 'riley@rcw.lol',
-  VODS_PER_PAGE: 21,
 }
 
-export const NAV_LINKS: Link[] = [
-  { href: '/vods', label: 'Browse' },
+/** The header's Browse menu. */
+export const BROWSE_LINKS: Link[] = [
+  { href: '/vods', label: 'VODs' },
+  { href: '/games', label: 'Games' },
   { href: '/shows', label: 'Shows' },
 ]
 

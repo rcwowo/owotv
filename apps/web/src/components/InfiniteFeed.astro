@@ -1,0 +1,192 @@
+---
+import { cn } from '@/lib/utils'
+
+interface Props {
+  /**
+   * Partial that renders one more page of items, given `page`. Its root is a
+   * `[data-feed-page]` element, with `data-more` when pages remain after it.
+   */
+  src: string
+  /** How many pages are already rendered in the slot. */
+  page: number
+  hasMore: boolean
+  /** The full page showing one more page. Used without JavaScript. */
+  nextHref: string
+  /** Read out after a page loads, e.g. "VODs". */
+  noun: string
+  /** Classes for the grid that holds the items. */
+  class?: string
+}
+
+const { src, page, hasMore, nextHref, noun, class: className } = Astro.props
+---
+
+<div data-feed data-src={src} data-page={page} data-noun={noun}>
+  <div class={cn('grid', className)} data-feed-items>
+    <slot />
+  </div>
+
+  {hasMore && (
+    <div
+      class="feed-more flex min-h-24 items-center justify-center py-8"
+      data-feed-more
+    >
+      <span
+        class="feed-spinner size-6 animate-spin rounded-full border-2 border-foreground/15 border-t-foreground/70"
+        aria-hidden="true"
+      />
+      <a
+        href={nextHref}
+        class="feed-link rounded-lg border border-foreground/[0.07] bg-foreground/[0.03] px-4 py-2 text-sm font-medium text-foreground/80 outline-none transition-colors hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+        data-feed-link
+      >
+        <span class="feed-error-text">Couldn’t load more. Try again</span>
+        <span class="feed-idle-text">Load more</span>
+      </a>
+    </div>
+  )}
+
+  <p
+    class="py-10 text-center text-sm text-muted-foreground"
+    hidden={hasMore || page === 1}
+    data-feed-end
+  >
+    You’ve reached the end.
+    <span class="mt-1 block text-base" aria-hidden="true">
+      (˶>⩊<˶)
+    </span>
+  </p>
+  <p class="sr-only" aria-live="polite" data-feed-status></p>
+</div>
+
+<script>
+  let observers: IntersectionObserver[] = []
+
+  /** Items are cards, and a card's link says which item it is. */
+  const keyOf = (el: Element) =>
+    el.querySelector('a[href]')?.getAttribute('href') ?? undefined
+
+  function setup(feed: HTMLElement) {
+    const items = feed.querySelector<HTMLElement>('[data-feed-items]')!
+    const more = feed.querySelector<HTMLElement>('[data-feed-more]')
+    const link = more?.querySelector<HTMLAnchorElement>('[data-feed-link]')
+    const status = feed.querySelector<HTMLElement>('[data-feed-status]')
+    if (!more || !link) return
+
+    let page = Number(feed.dataset.page) || 1
+    let busy = false
+    const seen = new Set([...items.children].map(keyOf).filter(Boolean))
+    more.dataset.state = 'idle'
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) void load()
+      },
+      // Start well before the end comes into view, so scrolling rarely waits.
+      { rootMargin: '0px 0px 1200px 0px' },
+    )
+    observers.push(observer)
+
+    async function load() {
+      if (busy || more!.dataset.state === 'error') return
+      busy = true
+      more!.dataset.state = 'loading'
+      try {
+        const url = new URL(feed.dataset.src!, location.href)
+        url.searchParams.set('page', String(page + 1))
+        const res = await fetch(url)
+        if (!res.ok) throw new Error(`Feed responded ${res.status}`)
+        const template = document.createElement('template')
+        template.innerHTML = await res.text()
+        const batch = template.content.querySelector('[data-feed-page]')
+        if (!batch) throw new Error('Feed sent no page')
+
+        let added = 0
+        for (const el of batch.querySelectorAll<HTMLElement>(':scope > *')) {
+          // A VOD added mid-scroll shifts later pages by one.
+          const key = keyOf(el)
+          if (key && seen.has(key)) continue
+          if (key) seen.add(key)
+          items.appendChild(el)
+          added++
+        }
+        page++
+        feed.dataset.page = String(page)
+        if (status)
+          status.textContent = `Loaded ${added} more ${feed.dataset.noun}`
+
+        // Going back to this list reloads it this far down, so the browser
+        // can restore the scroll position.
+        const here = new URL(location.href)
+        here.searchParams.set('page', String(page))
+        history.replaceState(history.state, '', here)
+        const next = new URL(link!.href)
+        next.searchParams.set('page', String(page + 1))
+        link!.href = next.href
+
+        if (!batch.hasAttribute('data-more')) {
+          observer.disconnect()
+          more!.remove()
+          feed.querySelector('[data-feed-end]')?.removeAttribute('hidden')
+          return
+        }
+        more!.dataset.state = 'idle'
+        // Re-observing reports at once if the end is still near, as it is
+        // on tall screens.
+        observer.unobserve(more!)
+        observer.observe(more!)
+      } catch (error) {
+        console.error(error)
+        more!.dataset.state = 'error'
+      } finally {
+        busy = false
+      }
+    }
+
+    link.addEventListener('click', (event) => {
+      event.preventDefault()
+      more.dataset.state = 'idle'
+      void load()
+    })
+    observer.observe(more)
+  }
+
+  function init() {
+    document
+      .querySelectorAll<HTMLElement>('[data-feed]:not([data-ready])')
+      .forEach((feed) => {
+        feed.dataset.ready = 'true'
+        setup(feed)
+      })
+  }
+
+  init()
+  document.addEventListener('astro:page-load', init)
+  document.addEventListener('astro:before-swap', () => {
+    observers.forEach((o) => o.disconnect())
+    observers = []
+  })
+</script>
+
+<style>
+  /* Without JavaScript the link loads the next page. With it, a spinner
+     shows while pages load, and the link comes back only to retry. */
+  .feed-more:not([data-state]) .feed-spinner,
+  .feed-more[data-state] .feed-link,
+  .feed-more:not([data-state='error']) .feed-error-text,
+  .feed-more[data-state='error'] .feed-idle-text {
+    display: none;
+  }
+
+  .feed-more[data-state='error'] .feed-link {
+    display: inline-flex;
+  }
+
+  .feed-more[data-state='error'] .feed-spinner {
+    display: none;
+  }
+
+  .feed-more[data-state='idle'] .feed-spinner {
+    opacity: 0.6;
+  }
+</style>

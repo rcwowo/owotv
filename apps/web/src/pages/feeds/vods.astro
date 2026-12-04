@@ -1,0 +1,41 @@
+---
+/**
+ * One page of a VOD list, for infinite scroll. Takes the same query as the
+ * pages that list VODs, plus `page`.
+ */
+import VodCard from '@/components/vods/VodCard.astro'
+import { isMultiChannel } from '@/lib/channels'
+import { listVods } from '@/lib/data'
+import {
+  VODS_PAGE_SIZE,
+  readPage,
+  readVodListState,
+  vodListFilter,
+} from '@/lib/listing'
+
+export const partial = true
+
+const params = Astro.url.searchParams
+const state = readVodListState(params)
+const page = readPage(params, Infinity)
+const [rows, multiChannel] = await Promise.all([
+  listVods(vodListFilter(state), {
+    limit: VODS_PAGE_SIZE + 1,
+    offset: (page - 1) * VODS_PAGE_SIZE,
+    order: state.sort,
+  }),
+  isMultiChannel(),
+])
+const hasMore = rows.length > VODS_PAGE_SIZE
+const vods = rows.slice(0, VODS_PAGE_SIZE)
+// The channel page and channel-filtered lists already say whose VODs these are.
+const showChannel = multiChannel && !state.channel
+
+Astro.response.headers.set('X-Robots-Tag', 'noindex')
+---
+
+<div data-feed-page data-more={hasMore || undefined}>
+  {vods.map((vod) => (
+    <VodCard vod={vod} showChannel={showChannel} />
+  ))}
+</div>

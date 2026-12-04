@@ -5,12 +5,13 @@ import Logo from '@/components/Logo.astro'
 import SiteSearch from '@/components/SiteSearch.astro'
 import MobileMenu from '@/components/ui/mobile-menu'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
-import { NAV_LINKS } from '@/consts'
+import { BROWSE_LINKS } from '@/consts'
 import { isMultiChannel } from '@/lib/channels'
+import { Icon } from 'astro-icon/components'
 
 const links = (await isMultiChannel())
-  ? [{ href: '/channels', label: 'Channels' }, ...NAV_LINKS]
-  : NAV_LINKS
+  ? [{ href: '/channels', label: 'Channels' }]
+  : []
 ---
 
 <header
@@ -21,11 +22,35 @@ const links = (await isMultiChannel())
   <Container>
     <nav class="header-nav flex h-14 items-center justify-between gap-4">
       <div class="header-nav-left flex min-w-0 items-center gap-6">
-        <MobileMenu links={links} client:load />
+        <MobileMenu browse={BROWSE_LINKS} links={links} client:load />
 
         <Logo class="header-logo" />
 
         <div class="hidden items-center gap-1 sm:flex">
+          <button
+            type="button"
+            popovertarget="browse-menu"
+            data-nav-link
+            data-nav-match={BROWSE_LINKS.map((l) => l.href).join(' ')}
+            class="nav-link inline-flex items-center gap-1 rounded-lg py-1.5 pr-2 pl-3 text-sm text-muted-foreground transition-colors duration-200 outline-none hover:bg-secondary/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            Browse
+            <Icon
+              name="lucide:chevron-down"
+              class="browse-chevron size-3.5 opacity-70 transition-transform duration-200"
+            />
+          </button>
+          <div id="browse-menu" popover class="browse-menu" data-browse-menu>
+            {BROWSE_LINKS.map((item) => (
+              <a
+                href={item.href}
+                data-nav-link
+                class="browse-item block rounded-lg px-3 py-1.5 text-sm text-foreground/80 outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:bg-foreground/[0.07]"
+              >
+                {item.label}
+              </a>
+            ))}
+          </div>
           {links.map((item) => (
             <Link
               href={item.href}
@@ -116,6 +141,60 @@ const links = (await isMultiChannel())
     background-color: color-mix(in oklab, var(--secondary) 60%, transparent);
   }
 
+  .browse-menu {
+    width: max-content;
+    min-width: 10rem;
+    border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
+    border-radius: calc(var(--radius) * 1.5);
+    background-color: var(--popover);
+    padding: 0.25rem;
+    color: var(--foreground);
+    box-shadow: 0 20px 48px rgb(0 0 0 / 0.35);
+  }
+
+  [popovertarget='browse-menu'] {
+    anchor-name: --browse-menu;
+  }
+
+  /* Browsers without anchor positioning show the menu centred on screen. */
+  @supports (top: anchor(bottom)) {
+    .browse-menu {
+      position-anchor: --browse-menu;
+      inset: auto;
+      margin: 0.375rem 0;
+      top: anchor(bottom);
+      left: anchor(left);
+    }
+  }
+
+  .browse-menu:popover-open {
+    animation: browse-menu-in 0.14s ease-out;
+  }
+
+  [popovertarget='browse-menu']:has(+ .browse-menu:popover-open)
+    .browse-chevron {
+    transform: rotate(180deg);
+  }
+
+  @keyframes browse-menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-0.25rem) scale(0.98);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .browse-menu:popover-open {
+      animation: none;
+    }
+  }
+
+  .browse-menu .browse-item.is-active {
+    font-weight: 500;
+    color: var(--foreground);
+    background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+  }
+
   :global([data-nav-link].is-active) {
     background-color: color-mix(in oklab, var(--secondary) 80%, transparent);
     color: var(--foreground);
@@ -136,12 +215,25 @@ const links = (await isMultiChannel())
   function updateHeaderNav() {
     const path = window.location.pathname
     document.querySelectorAll('[data-nav-link]').forEach((link) => {
-      const href = link.getAttribute('href')
-      if (!href) return
-      const active = path === href || path.startsWith(`${href}/`)
+      const hrefs = (
+        link.getAttribute('data-nav-match') ||
+        link.getAttribute('href') ||
+        ''
+      )
+        .split(' ')
+        .filter(Boolean)
+      const active = hrefs.some(
+        (href) => path === href || path.startsWith(`${href}/`),
+      )
       link.classList.toggle('is-active', active)
     })
   }
+
+  // The header stays across page swaps, so its menu has to close itself.
+  document.addEventListener('astro:before-swap', () => {
+    const menu = document.querySelector('[data-browse-menu]')
+    if (menu && menu.matches(':popover-open')) menu.hidePopover()
+  })
 
   document.addEventListener('astro:after-swap', updateHeaderNav)
   document.addEventListener('astro:page-load', updateHeaderNav)

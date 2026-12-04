@@ -5,7 +5,13 @@ import ShowCard from '@/components/shows/ShowCard.astro'
 import Layout from '@/layouts/Layout.astro'
 import { channelPath, getChannelForPage } from '@/lib/channels'
 import { countVods, listVods } from '@/lib/data'
-import { getShows, type Show } from '@/lib/shows'
+import {
+  readShowListState,
+  showListMenus,
+  showListSearch,
+  type ShowListState,
+} from '@/lib/listing'
+import { getShows, sortShows } from '@/lib/shows'
 
 const found = await getChannelForPage(Astro.params.slug ?? '')
 if (!found) return new Response(null, { status: 404 })
@@ -22,40 +28,15 @@ const [shows, vodCount, [latest]] = await Promise.all([
   listVods({ channelId: channel.id }, { limit: 1 }),
 ])
 
-// ---- Sorting ----------------------------------------------------------------
-
-const SORTS = {
-  latest: 'Latest episode',
-  name: 'Name (A–Z)',
-} as const
-type ShowSort = keyof typeof SORTS
-const sortParam = Astro.url.searchParams.get('sort')
-const sort =
-  sortParam && sortParam in SORTS ? (sortParam as ShowSort) : undefined
-
-const latestAired = (show: Show) =>
-  Math.max(
-    0,
-    ...show.seasons.flatMap((s) => s.episodes.map((e) => e.airDate.getTime())),
-  )
-const sorted =
-  sort === 'latest'
-    ? [...shows].sort((a, b) => latestAired(b) - latestAired(a))
-    : sort === 'name'
-      ? [...shows].sort((a, b) => a.title.localeCompare(b.title))
-      : shows
-
+// The path already picks the channel.
+const state: ShowListState = {
+  ...readShowListState(Astro.url.searchParams),
+  channel: undefined,
+}
+const sorted = sortShows(shows, state.sort)
 const base = `${channelPath(channel.slug)}/shows`
-const filters = [
-  {
-    id: 'sort',
-    label: 'Sort',
-    anyLabel: 'Featured',
-    value: sort,
-    options: Object.entries(SORTS).map(([value, label]) => ({ value, label })),
-    hrefFor: (v: string | undefined) => (v ? `${base}?sort=${v}` : base),
-  },
-]
+const filters = showListMenus(state, (next) => `${base}${showListSearch(next)}`)
+const changed = state.sort !== 'featured'
 ---
 
 <Layout
@@ -63,7 +44,7 @@ const filters = [
   description={`Shows from ${channel.displayName}`}
   image={channel.bannerUrl ?? channel.avatarUrl ?? latest?.thumbnailUrl}
   headerOverlay
-  noindex={!!sort}
+  noindex={changed}
   className="gap-y-0"
 >
   <ChannelHero
@@ -73,7 +54,7 @@ const filters = [
     showCount={shows.length}
     fallbackImage={latest?.thumbnailUrl}
     filters={shows.length > 1 ? filters : []}
-    clearHref={sort ? base : undefined}
+    clearHref={changed ? base : undefined}
   />
 
   <Container class="py-8">
