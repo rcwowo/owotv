@@ -11,7 +11,6 @@ import {
   type ChannelLink,
   type UpdateChannelInput,
 } from '@owotv/shared'
-import { Box, Text } from 'ink'
 import { useState } from 'react'
 import { errorMessage } from '../../output'
 import {
@@ -21,11 +20,12 @@ import {
   Frame,
   Loading,
   SelectList,
+  TaskView,
+  Text,
   useBodyHeight,
   type ListItem,
-  TaskView,
 } from '../components'
-import { useApp, useClient, useKeys } from '../context'
+import { useApp, useCaptureKeys, useClient, useKeys } from '../context'
 import { useAsync, useTask } from '../hooks'
 
 type Mode =
@@ -39,10 +39,14 @@ export function Channels() {
   const channels = useAsync(() => client.listChannels(), [client, revision])
   const [mode, setMode] = useState<Mode>({ name: 'list' })
   const height = useBodyHeight(2)
+  const canAdd = me?.role === 'admin' && !me.channel
+  useCaptureKeys(mode.name === 'confirm')
 
   useKeys(
-    (_, key) => {
+    (input, key) => {
       if (key.escape) pop()
+      else if (input === 'n' && canAdd) setMode({ name: 'add', login: '' })
+      else if (input === 'r') channels.reload()
     },
     { isActive: mode.name === 'list' },
   )
@@ -74,7 +78,7 @@ export function Channels() {
     )
   }
 
-  const items: ListItem<ApiChannel | null>[] = [
+  const items: ListItem<ApiChannel>[] = [
     ...(channels.data ?? []).map((c) => ({
       key: c.slug,
       label: c.displayName,
@@ -83,17 +87,13 @@ export function Channels() {
         .join(' · '),
       value: c,
     })),
-    ...(me?.role === 'admin' && !me.channel
-      ? [{ key: '+', label: '+ Add a channel', value: null }]
-      : []),
   ]
 
   return (
     <Frame
-      title="Channels"
       hints={
         mode.name === 'list'
-          ? `↑↓ move · enter open${me?.role === 'admin' && !me.channel ? ' or add' : ''} · esc back`
+          ? `↑↓ move · enter open · esc back${canAdd ? ' · n add channel' : ''} · r reload`
           : mode.name === 'add'
             ? 'enter look up on Twitch · esc cancel'
             : 'enter add · esc back'
@@ -106,17 +106,15 @@ export function Channels() {
         <SelectList
           items={items}
           height={height}
-          onSelect={({ value }) => {
-            if (!value) setMode({ name: 'add', login: '' })
-            else push({ name: 'channel', slug: value.slug })
-          }}
+          empty="No channels yet."
+          onSelect={({ value }) => push({ name: 'channel', slug: value.slug })}
         />
       ) : null}
 
       {mode.name === 'add' ? (
-        <Box flexDirection="column">
+        <box>
           <Text>Twitch login of the channel to add.</Text>
-          <Box marginTop={1}>
+          <box flexDirection="row" marginTop={1}>
             <Form
               fields={[{ key: 'login', label: 'Login' }]}
               values={{ login: mode.login }}
@@ -127,24 +125,24 @@ export function Channels() {
               onSubmit={() => lookup(mode.login)}
               onCancel={() => setMode({ name: 'list' })}
             />
-          </Box>
+          </box>
           {mode.busy ? <Loading label="Looking up on Twitch" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'confirm' ? (
-        <Box flexDirection="column">
+        <box>
           <Text>
             Add <Text bold>{mode.input.displayName}</Text>{' '}
-            <Text dimColor>
+            <Text dim>
               ({mode.input.slug}, Twitch id {mode.input.twitchId})
             </Text>
             ?
           </Text>
           {mode.busy ? <Loading label="Adding" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
     </Frame>
   )
@@ -222,7 +220,7 @@ export function Channel({ slug }: { slug: string }) {
     [client, slug, revision],
   )
   const [mode, setMode] = useState<DetailMode>({ name: 'menu' })
-  const height = useBodyHeight(10)
+  const height = useBodyHeight(9)
 
   useKeys(
     (_, key) => {
@@ -407,41 +405,38 @@ export function Channel({ slug }: { slug: string }) {
                     : 'enter save · esc cancel'
       }
     >
-      <Box flexDirection="column" marginBottom={1}>
-        <Text bold>{c.displayName}</Text>
-        <Text dimColor>
+      <box marginBottom={1}>
+        <Text dim>
           {[c.slug, c.twitchId && `twitch ${c.twitchId}`]
             .filter(Boolean)
             .join(' · ')}
         </Text>
-        {c.description ? (
-          <Text wrap="truncate-end">{c.description}</Text>
-        ) : null}
-        <Box marginTop={1} flexDirection="column">
+        {c.description ? <Text truncate>{c.description}</Text> : null}
+        <box marginTop={1}>
           <Text>
-            <Text dimColor>Page </Text>
+            <Text dim>Page </Text>
             {site}/channels/{c.slug}
           </Text>
           {c.links.map((l) => (
             <Text key={l.platform}>
-              <Text dimColor>{platformLabels[l.platform].padEnd(8)}</Text>
+              <Text dim>{platformLabels[l.platform].padEnd(8)}</Text>
               {l.url}
             </Text>
           ))}
-        </Box>
-      </Box>
+        </box>
+      </box>
 
       {mode.name === 'menu' && manageable ? (
         <SelectList items={actions} height={height} onSelect={onAction} />
       ) : null}
       {mode.name === 'menu' && !manageable ? (
-        <Text dimColor>Editing a channel needs an admin token for it.</Text>
+        <Text dim>Editing a channel needs an admin token for it.</Text>
       ) : null}
 
       {mode.name === 'field' ? (
-        <Box flexDirection="column">
+        <box>
           {mode.key === 'slug' ? (
-            <Text dimColor>The old slug will keep redirecting here.</Text>
+            <Text dim>The old slug will keep redirecting here.</Text>
           ) : null}
           <Form
             fields={[{ key: 'value', ...fieldLabels[mode.key] }]}
@@ -453,12 +448,12 @@ export function Channel({ slug }: { slug: string }) {
           />
           {mode.busy ? <Loading label="Saving" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'links' ? (
-        <Box flexDirection="column">
-          <Text dimColor>Leave a platform empty to remove it.</Text>
+        <box>
+          <Text dim>Leave a platform empty to remove it.</Text>
           <Form
             fields={channelPlatforms.map((p) => ({
               key: p,
@@ -473,7 +468,7 @@ export function Channel({ slug }: { slug: string }) {
           />
           {mode.busy ? <Loading label="Saving" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'deleteCheck' ? (
@@ -485,7 +480,7 @@ export function Channel({ slug }: { slug: string }) {
       ) : null}
 
       {mode.name === 'deleteChoice' ? (
-        <Box flexDirection="column">
+        <box>
           <Text>
             {c.displayName} has {plural(mode.vodCount, 'VOD')} and{' '}
             {plural(mode.showCount, 'show')}. What should happen to them?
@@ -514,7 +509,7 @@ export function Channel({ slug }: { slug: string }) {
               else setMode({ name: 'menu' })
             }}
           />
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'deleteMove' ? (
@@ -526,7 +521,7 @@ export function Channel({ slug }: { slug: string }) {
       ) : null}
 
       {mode.name === 'deleteConfirm' ? (
-        <Box flexDirection="column">
+        <box>
           <Confirm
             message={
               mode.vodCount || mode.showCount
@@ -536,16 +531,16 @@ export function Channel({ slug }: { slug: string }) {
             onYes={() => runDelete()}
             onNo={() => setMode({ name: 'menu' })}
           />
-          <Text dimColor>
+          <Text dim>
             API tokens limited to this channel are deleted with it.
           </Text>
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'task' ? <TaskView task={task} /> : null}
 
       {mode.name === 'sync' ? (
-        <Box flexDirection="column">
+        <box>
           {mode.busy && !mode.patch ? (
             <Loading label="Looking up on Twitch" />
           ) : null}
@@ -557,7 +552,7 @@ export function Channel({ slug }: { slug: string }) {
               <Text>Apply these changes from Twitch?</Text>
               {syncChanges.map(([key, value]) => (
                 <Text key={key}>
-                  <Text dimColor>{key.padEnd(12)}</Text>
+                  <Text dim>{key.padEnd(12)}</Text>
                   {String(c[key as keyof ApiChannel] ?? '—')} →{' '}
                   <Text bold>{String(value)}</Text>
                 </Text>
@@ -566,7 +561,7 @@ export function Channel({ slug }: { slug: string }) {
           ) : null}
           {mode.busy && mode.patch ? <Loading label="Saving" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
     </Frame>
   )
@@ -610,7 +605,7 @@ export function ChannelPicker({
     }))
 
   return (
-    <Box flexDirection="column">
+    <box>
       <Text>Move to which channel?</Text>
       {channels.error ? <ErrorText>{channels.error}</ErrorText> : null}
       {channels.loading && !channels.data ? <Loading /> : null}
@@ -625,6 +620,6 @@ export function ChannelPicker({
       ) : null}
       {busy ? <Loading label="Moving" /> : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
-    </Box>
+    </box>
   )
 }

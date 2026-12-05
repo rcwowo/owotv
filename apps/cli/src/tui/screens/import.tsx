@@ -10,7 +10,6 @@ import {
   type TwitchVideoSummary,
 } from '@owotv/core'
 import type { ApiChannel } from '@owotv/shared'
-import { Box, Text } from 'ink'
 import { useEffect, useMemo, useState } from 'react'
 import { downloadChat } from '../../chat-source'
 import { errorMessage } from '../../output'
@@ -21,6 +20,7 @@ import {
   Loading,
   SelectList,
   TaskView,
+  Text,
   useBodyHeight,
   type ListItem,
 } from '../components'
@@ -73,7 +73,7 @@ export function Import() {
         ) : channels.error ? null : channels.data?.length ? (
           <>
             <Text>Which channel is this stream from?</Text>
-            <Box marginTop={1}>
+            <box flexDirection="row" marginTop={1}>
               <SelectList
                 items={channels.data.map((c) => ({
                   key: c.slug,
@@ -90,10 +90,10 @@ export function Import() {
                   )
                 }
               />
-            </Box>
+            </box>
           </>
         ) : (
-          <Text color="yellow">
+          <Text fg="yellow">
             Add a channel first, from the Channels screen.
           </Text>
         )}
@@ -125,7 +125,7 @@ export function Import() {
     return (
       <Frame title="Import" hints="enter continue · esc back">
         <Text>Paste a Twitch VOD URL or id.</Text>
-        <Box marginTop={1} flexDirection="column">
+        <box marginTop={1}>
           <Form
             fields={[
               {
@@ -156,7 +156,7 @@ export function Import() {
             }
           />
           {step.error ? <ErrorText>{step.error}</ErrorText> : null}
-        </Box>
+        </box>
       </Frame>
     )
   }
@@ -238,9 +238,9 @@ function Pick({
       hints="↑↓ move · enter select · esc back"
     >
       <Text>
-        Recent Twitch VODs <Text dimColor>(✓ already archived)</Text>
+        Recent Twitch VODs <Text dim>(✓ already archived)</Text>
       </Text>
-      <Box marginTop={1} flexDirection="column">
+      <box marginTop={1}>
         {data.error ? <ErrorText>{data.error}</ErrorText> : null}
         {data.loading && !data.data ? (
           <Loading label="Asking Twitch for recent VODs" />
@@ -254,7 +254,7 @@ function Pick({
             else onPick(value.video.id)
           }}
         />
-      </Box>
+      </box>
     </Frame>
   )
 }
@@ -375,9 +375,9 @@ function Details({
         <Loading label={`Looking up Twitch VOD ${twitchId}`} />
       ) : null}
       {v ? (
-        <Box flexDirection="column" marginBottom={1}>
+        <box marginBottom={1}>
           <Text bold>{v.title}</Text>
-          <Text dimColor>
+          <Text dim>
             {[
               new Date(v.createdAt).toLocaleString(),
               formatDuration(v.lengthSeconds),
@@ -386,10 +386,10 @@ function Details({
               .filter(Boolean)
               .join(' · ')}
           </Text>
-        </Box>
+        </box>
       ) : null}
       {v && task.status === 'idle' ? (
-        <Box flexDirection="column">
+        <box>
           <Form
             fields={[
               {
@@ -406,7 +406,7 @@ function Details({
             onCancel={onBack}
           />
           {error ? <ErrorText>{error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
       {task.status !== 'idle' ? <TaskView task={task} /> : null}
     </Frame>

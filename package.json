@@ -18,7 +18,7 @@
     "packages/*"
   ],
   "engines": {
-    "node": ">=22.23.4"
+    "node": ">=26.4.0"
   },
   "scripts": {
     "dev": "bun --filter @owotv/web dev",
@@ -32,7 +32,7 @@
     "db:migrate:remote": "bun --filter @owotv/web db:migrate:remote",
     "test": "bun --filter \"./packages/*\" --filter \"./apps/web\" test",
     "typecheck": "bun --filter \"./packages/*\" --filter \"./apps/*\" typecheck",
-    "owotv": "node apps/cli/bin/owotv.js"
+    "owotv": "node --experimental-ffi --disable-warning=ExperimentalWarning apps/cli/bin/owotv.js"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",

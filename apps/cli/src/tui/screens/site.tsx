@@ -14,7 +14,6 @@ import {
   type SiteSettingsPatch,
   textStyles,
 } from '@owotv/shared'
-import { Box, Text } from 'ink'
 import { useRef, useState } from 'react'
 import { errorMessage } from '../../output'
 import {
@@ -33,6 +32,7 @@ import {
   Frame,
   Loading,
   SelectList,
+  Text,
   useBodyHeight,
   type FormField,
   type ListItem,
@@ -105,7 +105,7 @@ export function Site() {
       : site.data?.data
   if (!s) {
     return (
-      <Frame title="Site" hints="esc back">
+      <Frame>
         {site.error ? <ErrorText>{site.error}</ErrorText> : <Loading />}
       </Frame>
     )
@@ -181,7 +181,6 @@ export function Site() {
 
   return (
     <Frame
-      title="Site"
       hints={
         mode.name === 'field'
           ? 'enter save · esc cancel'
@@ -189,7 +188,7 @@ export function Site() {
       }
     >
       {mode.name === 'menu' || mode.name === 'toggle' ? (
-        <Box flexDirection="column">
+        <box>
           <SelectList
             items={items}
             height={height}
@@ -206,24 +205,24 @@ export function Site() {
           {mode.name === 'toggle' && mode.error ? (
             <ErrorText>{mode.error}</ErrorText>
           ) : null}
-          <Box marginTop={1}>
-            <Text dimColor>
+          <box flexDirection="row" marginTop={1}>
+            <Text dim>
               Run `owotv site edit` to edit everything at once as JSON.
             </Text>
-          </Box>
-        </Box>
+          </box>
+        </box>
       ) : null}
 
       {mode.name === 'field' ? (
-        <Box flexDirection="column">
-          <Text dimColor>{mode.field.help}</Text>
+        <box>
+          <Text dim>{mode.field.help}</Text>
           {mode.field.kind === 'image' ? (
-            <Text dimColor>
+            <Text dim>
               A URL, a path on the site, or a local file to upload. Leave empty
               for none.
             </Text>
           ) : null}
-          <Box marginTop={1}>
+          <box flexDirection="row" marginTop={1}>
             <Form
               fields={[{ key: 'value', label: mode.field.label }]}
               values={{ value: mode.value }}
@@ -232,10 +231,10 @@ export function Site() {
               onSubmit={() => saveField(mode.field, mode.value)}
               onCancel={back}
             />
-          </Box>
+          </box>
           {mode.busy ? <Loading label="Saving" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
     </Frame>
   )
@@ -398,7 +397,7 @@ function ListEditor<T>({
 
   return (
     <Frame
-      title={`Site › ${title}`}
+      title={title}
       hints={
         mode.name === 'list'
           ? '↑↓ move · enter edit · a add · d delete · K/J reorder · esc back'
@@ -410,7 +409,7 @@ function ListEditor<T>({
       }
     >
       {mode.name === 'list' ? (
-        <Box flexDirection="column">
+        <box>
           <SelectList
             key={listKey}
             items={listItems}
@@ -430,15 +429,15 @@ function ListEditor<T>({
             }}
           />
           {note ? (
-            <Box marginTop={1}>
-              <Text dimColor>{note}</Text>
-            </Box>
+            <box flexDirection="row" marginTop={1}>
+              <Text dim>{note}</Text>
+            </box>
           ) : null}
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'pickType' && pickType ? (
-        <Box flexDirection="column">
+        <box>
           <Text>Add which kind of section?</Text>
           <SelectList
             items={pickType.items}
@@ -452,13 +451,13 @@ function ListEditor<T>({
               })
             }
           />
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'form' ? (
-        <Box flexDirection="column">
+        <box>
           <Text bold>{mode.index === null ? 'New' : label(mode.item)}</Text>
-          <Box marginTop={1}>
+          <box flexDirection="row" marginTop={1}>
             <Form
               fields={fields(mode.item)}
               values={mode.values}
@@ -470,8 +469,8 @@ function ListEditor<T>({
                 setMode({ name: 'list' })
               }}
             />
-          </Box>
-        </Box>
+          </box>
+        </box>
       ) : null}
 
       {mode.name === 'delete' && !busy ? (

@@ -1,12 +1,199 @@
-import { Box, Text, useWindowSize } from 'ink'
-import Spinner from 'ink-spinner'
-import TextInput from 'ink-text-input'
-import { useEffect, useState, type ReactNode } from 'react'
-import { useApp, useKeys, useScreenActive } from './context'
+import { TextAttributes, type MouseEvent } from '@opentui/core'
+import { usePaste, useRenderer, useTerminalDimensions } from '@opentui/react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react'
+import {
+  ScreenDepth,
+  useApp,
+  useCaptureKeys,
+  useKeys,
+  useScreenActive,
+  type Tab,
+} from './context'
 import type { TaskState } from './hooks'
 
 export const ACCENT = '#ed5fa6'
+const MUTED = '#6c6c7a'
 
+const InsideText = createContext(false)
+
+/**
+ * Styled text. The outermost one is a text block and any nested inside it
+ * are spans, so styles can be mixed within a line.
+ */
+export function Text({
+  fg,
+  bg,
+  bold,
+  dim,
+  truncate,
+  children,
+}: {
+  fg?: string
+  bg?: string
+  bold?: boolean
+  dim?: boolean
+  /** One line, cut off with … instead of wrapping. */
+  truncate?: boolean
+  children?: ReactNode
+}) {
+  const attributes =
+    (bold ? TextAttributes.BOLD : 0) | (dim ? TextAttributes.DIM : 0)
+  if (useContext(InsideText)) {
+    return (
+      <span fg={fg} bg={bg} attributes={attributes}>
+        {children}
+      </span>
+    )
+  }
+  return (
+    <InsideText.Provider value>
+      <text
+        fg={fg}
+        bg={bg}
+        attributes={attributes}
+        wrapMode={truncate ? 'none' : 'word'}
+        truncate={truncate}
+        flexShrink={truncate ? 1 : undefined}
+      >
+        {children}
+      </text>
+    </InsideText.Provider>
+  )
+}
+
+interface Hint {
+  key: string
+  label: string
+}
+
+function parseHints(hints: string): Hint[] {
+  if (!hints) return []
+  return hints.split(' · ').map((part) => {
+    const m = /^(\[ \]|\S+)\s+(.*)$/.exec(part)
+    return m ? { key: m[1]!, label: m[2]! } : { key: '', label: part }
+  })
+}
+
+function HintList({ hints }: { hints: Hint[] }) {
+  return (
+    <Text truncate>
+      {hints.map((h, i) => (
+        <Text key={i}>
+          {i ? '   ' : null}
+          {h.key ? <Text bold>{h.key} </Text> : null}
+          <Text fg={MUTED}>{h.label}</Text>
+        </Text>
+      ))}
+    </Text>
+  )
+}
+
+/** Keys for moving around, as opposed to a screen's own actions. */
+const NAV_KEYS = new Set(['↑↓', '↑↓/tab', '←→', 'enter', 'esc', 'tab', 'type'])
+
+/**
+ * The footer: moving around on the left, the screen's own actions on the
+ * right.
+ */
+function HintBar({ hints, root }: { hints: string; root: boolean }) {
+  const all = parseHints(hints).filter(
+    // A tab's first screen has nothing to go back to.
+    (h) => !(root && h.key === 'esc' && h.label === 'back'),
+  )
+  const nav = all.filter((h) => NAV_KEYS.has(h.key))
+  const actions = all.filter((h) => !NAV_KEYS.has(h.key))
+  // Only while the screen is in its usual state: "esc back" is missing while
+  // a form, prompt or filter has the keys.
+  if (root && hints.includes('esc back')) nav.push({ key: 'q', label: 'quit' })
+  return (
+    <box flexDirection="row" justifyContent="space-between" gap={4}>
+      <HintList hints={nav} />
+      <HintList hints={actions} />
+    </box>
+  )
+}
+
+export const TABS: { id: Tab; label: string }[] = [
+  { id: 'vods', label: 'VODs' },
+  { id: 'shows', label: 'Shows' },
+  { id: 'channels', label: 'Channels' },
+  { id: 'settings', label: 'Settings' },
+]
+
+/** The instance in use and the tabs, above every screen. */
+export function TopBar({
+  tab,
+  onTab,
+}: {
+  tab: Tab
+  onTab: (tab: Tab) => void
+}) {
+  const { config, me, meError } = useApp()
+  const host = config.url ? (URL.parse(config.url)?.host ?? config.url) : ''
+  const name = config.instance ?? host
+  return (
+    <box paddingX={1}>
+      <box flexDirection="row" justifyContent="space-between" gap={2}>
+        <Text bold fg={ACCENT}>
+          owoTV
+        </Text>
+        <box flexDirection="row" gap={2} flexShrink={1}>
+          {config.url ? (
+            <Text truncate>
+              <Text fg={ACCENT}>● </Text>
+              <Text bold>{name}</Text>
+              <Text fg={MUTED}>
+                {name !== host ? `  ${host}` : ''}
+                {me
+                  ? ` · ${me.name} (${me.role}${me.channel ? `, ${me.channel}` : ''})`
+                  : ''}
+              </Text>
+              {meError ? <Text fg="red"> · sign-in failed</Text> : null}
+            </Text>
+          ) : (
+            <Text fg={MUTED}>○ no instance</Text>
+          )}
+          <box flexShrink={0}>
+            <Text>
+              <Text bold>i </Text>
+              <Text fg={MUTED}>{config.url ? 'switch' : 'add'}</Text>
+            </Text>
+          </box>
+        </box>
+      </box>
+      <box flexDirection="row" gap={1}>
+        {TABS.map((t, i) => {
+          const on = t.id === tab
+          return (
+            <box key={t.id} onMouseDown={() => onTab(t.id)}>
+              <Text
+                bg={on ? ACCENT : undefined}
+                fg={on ? '#000000' : undefined}
+              >
+                {' '}
+                <Text bold fg={on ? '#000000' : MUTED}>
+                  {i + 1}
+                </Text>{' '}
+                <Text bold={on}>{t.label}</Text>{' '}
+              </Text>
+            </box>
+          )
+        })}
+      </box>
+    </box>
+  )
+}
+
+/** Rows the top bar takes. */
+export const TOP_BAR_ROWS = 2
+
+/** A screen in a tab: its content in a box, with the keys below. */
 export function Frame({
   title,
   hints,
@@ -16,51 +203,80 @@ export function Frame({
   hints?: string
   children: ReactNode
 }) {
-  const { config, me, meError } = useApp()
-  const { rows } = useWindowSize()
-  const host = config.url
-    ? (URL.parse(config.url)?.host ?? config.url)
-    : 'not connected'
-  const where =
-    config.instance && config.instance !== host
-      ? `${config.instance} (${host})`
-      : host
+  const { height } = useTerminalDimensions()
+  const root = useContext(ScreenDepth) === 0
   return (
-    <Box flexDirection="column" height={rows} paddingX={1}>
-      <Box justifyContent="space-between" gap={2}>
-        <Box flexShrink={1}>
-          <Text wrap="truncate-end">
-            <Text bold color={ACCENT}>
-              owoTV
-            </Text>
-            {title ? <Text dimColor> › {title}</Text> : null}
-          </Text>
-        </Box>
-        <Box flexShrink={0}>
-          <Text dimColor>
-            {where}
-            {me
-              ? ` · ${me.name} (${me.role}${me.channel ? `, ${me.channel}` : ''})`
-              : ''}
-            {meError ? <Text color="red"> · sign-in failed</Text> : null}
-          </Text>
-        </Box>
-      </Box>
-      <Box flexDirection="column" flexGrow={1} marginTop={1} overflow="hidden">
+    <box height={height - TOP_BAR_ROWS} paddingX={1}>
+      <box
+        flexGrow={1}
+        border
+        borderStyle="rounded"
+        borderColor={MUTED}
+        title={title ? ` ${title} ` : undefined}
+        titleColor={ACCENT}
+        paddingX={1}
+        overflow="hidden"
+      >
         {children}
-      </Box>
-      {hints ? (
-        <Text dimColor wrap="truncate-end">
-          {hints}
-        </Text>
-      ) : null}
-    </Box>
+      </box>
+      <HintBar hints={hints ?? ''} root={root} />
+    </box>
   )
 }
 
+/** Rows left for a screen's body after the frame and `reserved` lines. */
 export function useBodyHeight(reserved = 0) {
-  const { rows } = useWindowSize()
-  return Math.max(3, rows - 4 - reserved)
+  const { height } = useTerminalDimensions()
+  return Math.max(3, height - TOP_BAR_ROWS - 3 - reserved)
+}
+
+/** A layer over the screens, centred, for things above a single instance. */
+export function Popup({
+  title,
+  hints,
+  width = 72,
+  children,
+}: {
+  title: string
+  hints?: string
+  width?: number
+  children: ReactNode
+}) {
+  const term = useTerminalDimensions()
+  const renderer = useRenderer()
+  const bg = renderer.themeMode === 'light' ? '#f7f2f5' : '#1e1b22'
+  return (
+    <box
+      position="absolute"
+      top={0}
+      left={0}
+      width={term.width}
+      height={term.height}
+      alignItems="center"
+      justifyContent="center"
+      zIndex={10}
+    >
+      <box
+        width={Math.min(width, term.width - 4)}
+        maxHeight={term.height - 2}
+        border
+        borderStyle="rounded"
+        borderColor={ACCENT}
+        title={` ${title} `}
+        titleColor={ACCENT}
+        backgroundColor={bg}
+        paddingX={2}
+        paddingY={1}
+      >
+        {children}
+        {hints ? (
+          <box marginTop={1}>
+            <HintList hints={parseHints(hints)} />
+          </box>
+        ) : null}
+      </box>
+    </box>
+  )
 }
 
 export interface ListItem<T> {
@@ -92,8 +308,10 @@ export function SelectList<T>({
   initialIndex?: number
   onHighlight?: (index: number) => void
 }) {
+  const screenActive = useScreenActive()
   const [index, setIndex] = useState(initialIndex)
   const max = items.length - 1
+  const move = (to: number) => setIndex(Math.max(0, Math.min(max, to)))
 
   useEffect(() => onHighlight?.(index), [index])
 
@@ -103,7 +321,6 @@ export function SelectList<T>({
 
   useKeys(
     (input, key) => {
-      const move = (to: number) => setIndex(Math.max(0, Math.min(max, to)))
       // Shift+↑↓ is left for the screen, e.g. to reorder.
       if (key.shift && (key.upArrow || key.downArrow)) return
       if (key.upArrow || input === 'k') move(index - 1)
@@ -118,8 +335,9 @@ export function SelectList<T>({
     { isActive },
   )
 
-  if (!items.length) return <Text dimColor>{empty}</Text>
+  if (!items.length) return <Text dim>{empty}</Text>
 
+  const mouse = isActive && screenActive
   const rows = Math.min(height, items.length)
   const start = Math.max(
     0,
@@ -128,37 +346,142 @@ export function SelectList<T>({
   const visible = items.slice(start, start + rows)
 
   return (
-    <Box flexDirection="column">
+    <box
+      onMouseScroll={(e: MouseEvent) => {
+        if (!mouse || !e.scroll) return
+        if (e.scroll.direction === 'up') move(index - 1)
+        else if (e.scroll.direction === 'down') move(index + 1)
+      }}
+    >
       {visible.map((item, i) => {
-        const selected = start + i === index
+        const at = start + i
+        const selected = at === index
         return (
-          <Box key={item.key} gap={1}>
-            <Text color={ACCENT}>{selected ? '›' : ' '}</Text>
-            <Box flexGrow={1} flexShrink={1}>
+          <box
+            key={item.key}
+            flexDirection="row"
+            gap={1}
+            onMouseDown={() => {
+              if (!mouse) return
+              // A click highlights; clicking the highlighted item opens it.
+              if (selected) onSelect(item)
+              else setIndex(at)
+            }}
+          >
+            <Text fg={ACCENT}>{selected ? '›' : ' '}</Text>
+            <box flexGrow={1} flexShrink={1}>
               <Text
-                wrap="truncate-end"
+                truncate
                 bold={selected}
-                dimColor={item.dim && !selected}
-                color={selected ? ACCENT : undefined}
+                dim={item.dim && !selected}
+                fg={selected ? ACCENT : undefined}
               >
                 {item.label}
               </Text>
-            </Box>
+            </box>
             {item.detail ? (
-              <Box flexShrink={0}>
-                <Text dimColor>{item.detail}</Text>
-              </Box>
+              <box flexShrink={0}>
+                <Text fg={MUTED}>{item.detail}</Text>
+              </box>
             ) : null}
-          </Box>
+          </box>
         )
       })}
       {items.length > rows ? (
-        <Text dimColor>
+        <Text fg={MUTED}>
           {'  '}
           {index + 1}/{items.length}
         </Text>
       ) : null}
-    </Box>
+    </box>
+  )
+}
+
+/** A one-line text input. */
+export function TextInput({
+  value,
+  onChange,
+  onSubmit,
+  placeholder,
+  focus,
+  mask,
+}: {
+  value: string
+  onChange: (value: string) => void
+  onSubmit?: () => void
+  placeholder?: string
+  focus: boolean
+  /** Shown in place of each character, for secrets. */
+  mask?: string
+}) {
+  useCaptureKeys(focus)
+  if (mask) {
+    return (
+      <MaskedInput
+        value={value}
+        onChange={onChange}
+        onSubmit={onSubmit}
+        placeholder={placeholder}
+        focus={focus}
+        mask={mask}
+      />
+    )
+  }
+  return (
+    <input
+      value={value}
+      placeholder={placeholder}
+      focused={focus}
+      flexGrow={1}
+      textColor={focus ? undefined : MUTED}
+      placeholderColor={MUTED}
+      cursorColor={ACCENT}
+      // The default keeps the cursor clear of the edge by scrolling, which
+      // hides the start of text that would fit.
+      scrollMargin={0}
+      onInput={onChange}
+      onSubmit={() => onSubmit?.()}
+    />
+  )
+}
+
+/** OpenTUI's input has no mask, so secrets get this simpler one. */
+function MaskedInput({
+  value,
+  onChange,
+  onSubmit,
+  placeholder,
+  focus,
+  mask,
+}: {
+  value: string
+  onChange: (value: string) => void
+  onSubmit?: () => void
+  placeholder?: string
+  focus: boolean
+  mask: string
+}) {
+  const active = useScreenActive() && focus
+  useKeys(
+    (input, key) => {
+      if (key.return) onSubmit?.()
+      else if (key.backspace || key.delete) onChange(value.slice(0, -1))
+      else if (input) onChange(value + input)
+    },
+    { isActive: focus },
+  )
+  usePaste((e) => {
+    if (active) onChange(value + new TextDecoder().decode(e.bytes).trim())
+  })
+  return (
+    <Text>
+      {value ? (
+        mask.repeat(value.length)
+      ) : focus ? null : (
+        <Text fg={MUTED}>{placeholder}</Text>
+      )}
+      {focus ? <Text bg={ACCENT}> </Text> : null}
+    </Text>
   )
 }
 
@@ -188,6 +511,7 @@ export function Form({
 }) {
   const screenActive = useScreenActive()
   isActive = isActive && screenActive
+  useCaptureKeys(isActive)
   const [focus, setFocus] = useState(0)
   const width = Math.max(...fields.map((f) => f.label.length)) + 2
 
@@ -216,36 +540,38 @@ export function Form({
   )
 
   return (
-    <Box flexDirection="column">
-      {fields.map((field, i) => (
-        <Box key={field.key}>
-          <Box width={width} flexShrink={0}>
-            <Text color={i === focus ? ACCENT : undefined}>{field.label}</Text>
-          </Box>
-          {field.options ? (
-            <Text>
-              <Text dimColor={!(isActive && i === focus)}>‹ </Text>
-              <Text color={isActive && i === focus ? ACCENT : undefined}>
-                {values[field.key] || field.options[0]}
+    <box>
+      {fields.map((field, i) => {
+        const on = isActive && i === focus
+        return (
+          <box key={field.key} flexDirection="row">
+            <box width={width} flexShrink={0}>
+              <Text fg={i === focus ? ACCENT : undefined}>{field.label}</Text>
+            </box>
+            {field.options ? (
+              <Text>
+                <Text dim={!on}>‹ </Text>
+                <Text fg={on ? ACCENT : undefined}>
+                  {values[field.key] || field.options[0]}
+                </Text>
+                <Text dim={!on}> ›</Text>
               </Text>
-              <Text dimColor={!(isActive && i === focus)}> ›</Text>
-            </Text>
-          ) : (
-            <TextInput
-              value={values[field.key] ?? ''}
-              placeholder={field.placeholder}
-              mask={field.mask ? '•' : undefined}
-              focus={isActive && i === focus}
-              showCursor={isActive && i === focus}
-              onChange={(v) => onChange({ ...values, [field.key]: v })}
-              onSubmit={() =>
-                i === fields.length - 1 ? onSubmit() : setFocus(i + 1)
-              }
-            />
-          )}
-        </Box>
-      ))}
-    </Box>
+            ) : (
+              <TextInput
+                value={values[field.key] ?? ''}
+                placeholder={field.placeholder}
+                mask={field.mask ? '•' : undefined}
+                focus={on}
+                onChange={(v) => onChange({ ...values, [field.key]: v })}
+                onSubmit={() =>
+                  i === fields.length - 1 ? onSubmit() : setFocus(i + 1)
+                }
+              />
+            )}
+          </box>
+        )
+      })}
+    </box>
   )
 }
 
@@ -258,30 +584,35 @@ export function Confirm({
   onYes: () => void
   onNo: () => void
 }) {
+  useCaptureKeys()
   useKeys((input, key) => {
     if (input === 'y' || input === 'Y') onYes()
     else if (input === 'n' || input === 'N' || key.escape || key.return) onNo()
   })
   return (
     <Text>
-      <Text color="yellow">{message}</Text> <Text dimColor>(y/N)</Text>
+      <Text fg="yellow">{message}</Text> <Text fg={MUTED}>(y/N)</Text>
     </Text>
   )
 }
 
+const SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+
 export function Loading({ label = 'Loading' }: { label?: string }) {
+  const [frame, setFrame] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setFrame((f) => (f + 1) % SPINNER.length), 80)
+    return () => clearInterval(id)
+  }, [])
   return (
     <Text>
-      <Text color={ACCENT}>
-        <Spinner type="dots" />
-      </Text>{' '}
-      {label}
+      <Text fg={ACCENT}>{SPINNER[frame]}</Text> {label}
     </Text>
   )
 }
 
 export function ErrorText({ children }: { children: ReactNode }) {
-  return <Text color="red">✗ {children}</Text>
+  return <Text fg="red">✗ {children}</Text>
 }
 
 export function ProgressBar({
@@ -300,9 +631,9 @@ export function ProgressBar({
   const filled = Math.round(ratio * width)
   return (
     <Text>
-      <Text color={ACCENT}>{'█'.repeat(filled)}</Text>
-      <Text dimColor>{'░'.repeat(width - filled)}</Text> {label}{' '}
-      <Text dimColor>{unit === '%' ? `${done}%` : `${done}/${total}`}</Text>
+      <Text fg={ACCENT}>{'█'.repeat(filled)}</Text>
+      <Text fg={MUTED}>{'░'.repeat(width - filled)}</Text> {label}{' '}
+      <Text fg={MUTED}>{unit === '%' ? `${done}%` : `${done}/${total}`}</Text>
     </Text>
   )
 }
@@ -313,12 +644,12 @@ export function TaskView({ task }: { task: TaskState }) {
     .map((step, i) => ({ step, i }))
     .filter(({ step, i }) => step.kind === 'step' || i >= task.steps.length - 3)
   return (
-    <Box flexDirection="column">
+    <box>
       {shown.map(({ step, i }) => {
         const last = i === current
         if (step.kind === 'warn') {
           return (
-            <Text key={i} color="yellow">
+            <Text key={i} fg="yellow">
               ! {step.text}
             </Text>
           )
@@ -328,7 +659,7 @@ export function TaskView({ task }: { task: TaskState }) {
         }
         return (
           <Text key={i}>
-            <Text color={last && task.status === 'error' ? 'red' : 'green'}>
+            <Text fg={last && task.status === 'error' ? 'red' : 'green'}>
               {last && task.status === 'error' ? '✗' : '✓'}
             </Text>{' '}
             {step.text}
@@ -337,6 +668,6 @@ export function TaskView({ task }: { task: TaskState }) {
       })}
       {task.progress ? <ProgressBar {...task.progress} /> : null}
       {task.error ? <ErrorText>{task.error}</ErrorText> : null}
-    </Box>
+    </box>
   )
 }

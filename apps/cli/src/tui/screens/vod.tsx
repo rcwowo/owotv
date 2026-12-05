@@ -9,7 +9,6 @@ import type {
   TwitchDownloaderChat,
   UpdateVodInput,
 } from '@owotv/shared'
-import { Box, Text } from 'ink'
 import { useState } from 'react'
 import { downloadChat, loadChat } from '../../chat-source'
 import { errorMessage } from '../../output'
@@ -20,8 +19,9 @@ import {
   Frame,
   Loading,
   SelectList,
-  useBodyHeight,
   TaskView,
+  Text,
+  useBodyHeight,
   type ListItem,
 } from '../components'
 import { useApp, useClient, useKeys } from '../context'
@@ -79,7 +79,7 @@ type Action =
 export function Vod({ slug }: { slug: string }) {
   const { pop, changed, revision, config, canWrite, me } = useApp()
   const client = useClient()
-  const height = useBodyHeight(9)
+  const height = useBodyHeight(8)
   const vod = useAsync(() => client.getVod(slug), [client, slug, revision])
   const [mode, setMode] = useState<Mode>({ name: 'menu' })
   const task = useTask()
@@ -265,14 +265,13 @@ export function Vod({ slug }: { slug: string }) {
                 : 'enter save · esc cancel'
       }
     >
-      <Box flexDirection="column" marginBottom={1}>
-        <Text bold>{v.title}</Text>
-        <Text dimColor>
+      <box marginBottom={1}>
+        <Text dim>
           {[v.streamDate, formatDuration(v.durationS), v.game, v.channel]
             .filter(Boolean)
             .join(' · ')}
         </Text>
-        <Box marginTop={1} flexDirection="column">
+        <box marginTop={1}>
           <Row label="Page" value={`${site}/watch/${v.slug}`} />
           <Row label="YouTube" value={`https://youtu.be/${v.youtubeId}`} />
           {v.sourceTwitchVodId ? (
@@ -291,18 +290,18 @@ export function Vod({ slug }: { slug: string }) {
                   : v.chatStatus
             }
           />
-        </Box>
-      </Box>
+        </box>
+      </box>
 
       {mode.name === 'menu' && writable ? (
         <SelectList items={actions} height={height} onSelect={onAction} />
       ) : null}
       {mode.name === 'menu' && !writable ? (
-        <Text dimColor>This token can’t edit this VOD.</Text>
+        <Text dim>This token can’t edit this VOD.</Text>
       ) : null}
 
       {mode.name === 'edit' ? (
-        <Box flexDirection="column">
+        <box>
           <Form
             fields={[{ key: 'value', ...editFields[mode.key] }]}
             values={{ value: mode.value }}
@@ -313,7 +312,7 @@ export function Vod({ slug }: { slug: string }) {
           />
           {mode.busy ? <Loading label="Saving" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'chatFile' ? (
@@ -380,11 +379,11 @@ export function Vod({ slug }: { slug: string }) {
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <Box>
-      <Box width={9} flexShrink={0}>
-        <Text dimColor>{label}</Text>
-      </Box>
-      <Text wrap="truncate-end">{value}</Text>
-    </Box>
+    <box flexDirection="row">
+      <box flexDirection="row" width={9} flexShrink={0}>
+        <Text dim>{label}</Text>
+      </box>
+      <Text truncate>{value}</Text>
+    </box>
   )
 }

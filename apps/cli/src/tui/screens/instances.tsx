@@ -1,5 +1,4 @@
 import { ApiClient } from '@owotv/core'
-import { Box, Text } from 'ink'
 import { useState } from 'react'
 import { chatCacheDir } from '../../chat-source'
 import {
@@ -16,10 +15,10 @@ import {
   Confirm,
   ErrorText,
   Form,
-  Frame,
   Loading,
+  Popup,
   SelectList,
-  useBodyHeight,
+  Text,
   type ListItem,
 } from '../components'
 import { useApp, useKeys } from '../context'
@@ -34,21 +33,31 @@ function resolveFromTui(file: ConfigFile) {
 
 const hostOf = (url: string) => URL.parse(url)?.host ?? url
 
-export function Instances() {
-  const { config, connect, push, pop, revision, changed } = useApp()
+type Mode =
+  | { name: 'list' }
+  | { name: 'form'; edit?: string }
+  | { name: 'delete'; instance: string }
+
+/** Switches, adds, edits and removes saved instances, over the tabs. */
+export function InstancesPopup({ onClose }: { onClose: () => void }) {
+  const { config, connect } = useApp()
+  const [revision, setRevision] = useState(0)
   const file = useAsync(() => loadConfigFile(), [revision])
-  const [confirmDelete, setConfirmDelete] = useState<string>()
+  const [mode, setMode] = useState<Mode>(
+    config.url ? { name: 'list' } : { name: 'form' },
+  )
   const [error, setError] = useState<string>()
-  const height = useBodyHeight(6)
+  const reload = () => setRevision((n) => n + 1)
 
   useKeys(
-    (_, key) => {
-      if (key.escape) pop()
+    (input, key) => {
+      if (key.escape || input === 'i') onClose()
     },
-    { isActive: !confirmDelete },
+    { isActive: mode.name === 'list' },
   )
 
   const use = async (name: string) => {
+    if (name === config.instance) return onClose()
     try {
       const next = await updateConfigFile((f) => {
         f.current = name
@@ -60,17 +69,33 @@ export function Instances() {
   }
 
   const remove = async (name: string) => {
-    setConfirmDelete(undefined)
+    setMode({ name: 'list' })
     try {
       const next = await updateConfigFile((f) => {
         delete f.instances[name]
         if (!f.current) f.current = Object.keys(f.instances)[0]
       })
-      changed()
+      reload()
       if (name === config.instance) connect(resolveFromTui(next))
     } catch (err) {
       setError(errorMessage(err))
     }
+  }
+
+  if (mode.name === 'form' && file.data) {
+    return (
+      <InstanceForm
+        file={file.data}
+        edit={mode.edit}
+        onSaved={(next, name) => {
+          reload()
+          // New instances become current; edits to the current one reconnect.
+          if (next.current === name) connect(resolveFromTui(next))
+          else setMode({ name: 'list' })
+        }}
+        onCancel={() => (config.url ? setMode({ name: 'list' }) : onClose())}
+      />
+    )
   }
 
   const instances = Object.entries(file.data?.instances ?? {})
@@ -87,21 +112,21 @@ export function Instances() {
   ]
 
   return (
-    <Frame
+    <Popup
       title="Instances"
       hints={
-        confirmDelete
+        mode.name === 'delete'
           ? ''
-          : '↑↓ move · enter switch · e edit · d delete · esc back'
+          : '↑↓ move · enter switch · e edit · d delete · esc close'
       }
     >
       {config.envOverride ? (
-        <Box marginBottom={1}>
-          <Text color="yellow">
+        <box marginBottom={1}>
+          <Text fg="yellow">
             OWOTV_URL or OWOTV_TOKEN is set, so it overrides the instance you
             pick here.
           </Text>
-        </Box>
+        </box>
       ) : null}
       {file.error ? <ErrorText>{file.error}</ErrorText> : null}
       {file.loading && !file.data ? <Loading /> : null}
@@ -109,64 +134,74 @@ export function Instances() {
       {file.data ? (
         <SelectList
           items={items}
-          height={height}
-          isActive={!confirmDelete}
+          height={10}
+          isActive={mode.name === 'list'}
+          initialIndex={Math.max(
+            0,
+            instances.findIndex(([name]) => name === config.instance),
+          )}
           onSelect={({ value }) =>
-            value ? void use(value) : push({ name: 'instance' })
+            value ? void use(value) : setMode({ name: 'form' })
           }
           onKey={(input, { value }) => {
             if (!value) return
             setError(undefined)
-            if (input === 'e') push({ name: 'instance', edit: value })
-            else if (input === 'd') setConfirmDelete(value)
+            if (input === 'e') setMode({ name: 'form', edit: value })
+            else if (input === 'd') setMode({ name: 'delete', instance: value })
           }}
         />
       ) : null}
 
-      {confirmDelete ? (
-        <Box marginTop={1}>
+      {mode.name === 'delete' ? (
+        <box marginTop={1}>
           <Confirm
-            message={`Forget "${confirmDelete}" and its token?`}
-            onYes={() => void remove(confirmDelete)}
-            onNo={() => setConfirmDelete(undefined)}
+            message={`Forget "${mode.instance}" and its token?`}
+            onYes={() => void remove(mode.instance)}
+            onNo={() => setMode({ name: 'list' })}
           />
-        </Box>
+        </box>
       ) : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
 
-      <Box marginTop={1} flexDirection="column">
-        <Text dimColor>Config: {configPath}</Text>
-        <Text dimColor>Chat cache: {chatCacheDir}</Text>
-        <Text dimColor>Create tokens with `owotv token create --remote`.</Text>
-      </Box>
-    </Frame>
+      <box marginTop={1}>
+        <Text dim truncate>
+          Config: {configPath}
+        </Text>
+        <Text dim truncate>
+          Chat cache: {chatCacheDir}
+        </Text>
+      </box>
+    </Popup>
   )
 }
 
-export function InstanceForm({ edit }: { edit?: string }) {
-  const { connect, pop, changed } = useApp()
-  const file = useAsync(() => loadConfigFile(), [])
-  const [values, setValues] = useState<Record<string, string>>()
+function InstanceForm({
+  file,
+  edit,
+  onSaved,
+  onCancel,
+}: {
+  file: ConfigFile
+  edit?: string
+  onSaved: (next: ConfigFile, name: string) => void
+  onCancel: () => void
+}) {
+  const existing = edit ? file.instances[edit] : undefined
+  const [values, setValues] = useState<Record<string, string>>({
+    name: edit ?? '',
+    url: existing?.url ?? '',
+    token: existing?.token ?? '',
+  })
   const [state, setState] = useState<{ busy?: boolean; error?: string }>({})
 
-  const existing = edit ? file.data?.instances[edit] : undefined
-  if (file.data && !values) {
-    setValues({
-      name: edit ?? '',
-      url: existing?.url ?? '',
-      token: existing?.token ?? '',
-    })
-  }
-
   const save = async () => {
-    if (!values || !file.data) return
     setState({ busy: true })
     try {
       const url = values.url?.trim()
       if (!url) throw new Error('Enter the site URL.')
       const baseUrl = normalizeUrl(url)
       const name = values.name?.trim() || instanceNameFor(baseUrl)
-      if (name !== edit && file.data.instances[name]) {
+      if (name !== edit && file.instances[name]) {
         throw new Error(`An instance called "${name}" already exists.`)
       }
       const token = values.token?.trim() || undefined
@@ -179,29 +214,17 @@ export function InstanceForm({ edit }: { edit?: string }) {
         f.instances[name] = { url: client.baseUrl, token }
         if (!edit || f.current === edit || !f.current) f.current = name
       })
-      changed()
-      // New instances become current; edits to the current one reconnect.
-      if (next.current === name) {
-        connect(resolveFromTui(next))
-      } else {
-        pop()
-      }
+      onSaved(next, name)
     } catch (err) {
       setState({ error: errorMessage(err) })
     }
   }
 
-  const title = edit ? `Edit ${edit}` : 'Add an instance'
-  if (!values) {
-    return (
-      <Frame title={title} hints="esc back">
-        {file.error ? <ErrorText>{file.error}</ErrorText> : <Loading />}
-      </Frame>
-    )
-  }
-
   return (
-    <Frame title={title} hints="↑↓/tab move · enter next/save · esc back">
+    <Popup
+      title={edit ? `Edit ${edit}` : 'Add an instance'}
+      hints="↑↓/tab move · enter next/save · esc back"
+    >
       <Form
         fields={[
           {
@@ -225,12 +248,13 @@ export function InstanceForm({ edit }: { edit?: string }) {
         isActive={!state.busy}
         onChange={setValues}
         onSubmit={() => void save()}
-        onCancel={pop}
+        onCancel={onCancel}
       />
-      <Box marginTop={1} flexDirection="column">
+      <box marginTop={1}>
         {state.busy ? <Loading label="Checking connection" /> : null}
         {state.error ? <ErrorText>{state.error}</ErrorText> : null}
-      </Box>
-    </Frame>
+        <Text dim>Create tokens with `owotv token create --remote`.</Text>
+      </box>
+    </Popup>
   )
 }

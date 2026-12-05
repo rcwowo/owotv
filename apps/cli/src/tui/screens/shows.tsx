@@ -4,7 +4,6 @@ import type {
   UpdateEpisodeInput,
   UpdateShowInput,
 } from '@owotv/shared'
-import { Box, Text } from 'ink'
 import { useState } from 'react'
 import { formatLength, youtubeIdFrom } from '../../commands/show'
 import { errorMessage } from '../../output'
@@ -15,6 +14,7 @@ import {
   Frame,
   Loading,
   SelectList,
+  Text,
   useBodyHeight,
   type FormField,
   type ListItem,
@@ -27,8 +27,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <Text wrap="truncate-end">
-      <Text dimColor>{label.padEnd(9)}</Text>
+    <Text truncate>
+      <Text dim>{label.padEnd(9)}</Text>
       {value}
     </Text>
   )
@@ -51,8 +51,8 @@ function FieldEditor({
   const [value, setValue] = useState(initial)
   const [state, setState] = useState<{ busy?: boolean; error?: string }>({})
   return (
-    <Box flexDirection="column">
-      {note ? <Text dimColor>{note}</Text> : null}
+    <box>
+      {note ? <Text dim>{note}</Text> : null}
       <Form
         fields={[{ ...field, key: 'value' }]}
         values={{ value }}
@@ -68,7 +68,7 @@ function FieldEditor({
       />
       {state.busy ? <Loading label="Saving" /> : null}
       {state.error ? <ErrorText>{state.error}</ErrorText> : null}
-    </Box>
+    </box>
   )
 }
 
@@ -99,6 +99,7 @@ export function Shows() {
     (input, key) => {
       if (key.escape) pop()
       else if (input === 'r') shows.reload()
+      else if (input === 'n' && canWrite()) startAdd()
     },
     { isActive: mode.name === 'list' },
   )
@@ -138,7 +139,7 @@ export function Shows() {
   }
 
   const multiChannel = (channels.data?.length ?? 0) > 1
-  const items: ListItem<string | null>[] = [
+  const items: ListItem<string>[] = [
     ...(shows.data ?? []).map((s) => ({
       key: s.slug,
       label: s.name,
@@ -151,15 +152,13 @@ export function Shows() {
         .join(' · '),
       value: s.slug,
     })),
-    ...(canWrite() ? [{ key: '+', label: '+ Add a show', value: null }] : []),
   ]
 
   return (
     <Frame
-      title="Shows"
       hints={
         mode.name === 'list'
-          ? '↑↓ move · enter open · r reload · esc back'
+          ? `↑↓ move · enter open · esc back${canWrite() ? ' · n new show' : ''} · r reload`
           : mode.name === 'pickChannel'
             ? '↑↓ move · enter pick · esc cancel'
             : '↑↓/tab move · enter next/save · esc cancel'
@@ -173,14 +172,12 @@ export function Shows() {
           items={items}
           height={height}
           empty="No shows yet."
-          onSelect={({ value }) =>
-            value ? push({ name: 'show', slug: value }) : startAdd()
-          }
+          onSelect={({ value }) => push({ name: 'show', slug: value })}
         />
       ) : null}
 
       {mode.name === 'pickChannel' ? (
-        <Box flexDirection="column">
+        <box>
           <Text>Which channel is the show for?</Text>
           <SelectList
             items={(channels.data ?? []).map((c) => ({
@@ -194,12 +191,12 @@ export function Shows() {
               setMode({ name: 'add', channel: value, values: {} })
             }
           />
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'add' ? (
-        <Box flexDirection="column">
-          <Text dimColor>New show on {mode.channel}</Text>
+        <box>
+          <Text dim>New show on {mode.channel}</Text>
           <Form
             fields={[
               { key: 'name', label: 'Name' },
@@ -220,12 +217,12 @@ export function Shows() {
             onSubmit={() => add(mode.channel, mode.values)}
             onCancel={() => setMode({ name: 'list' })}
           />
-          <Text dimColor>
+          <Text dim>
             Add a cover and logo after creating it, from the show’s menu.
           </Text>
           {mode.busy ? <Loading label="Creating" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
     </Frame>
   )
@@ -271,7 +268,7 @@ export function Show({ slug }: { slug: string }) {
     useApp()
   const show = useAsync(() => client.getShow(slug), [client, slug, revision])
   const [mode, setMode] = useState<ShowMode>({ name: 'menu' })
-  const height = useBodyHeight(7)
+  const height = useBodyHeight(6)
 
   useKeys(
     (_, key) => {
@@ -372,9 +369,8 @@ export function Show({ slug }: { slug: string }) {
               : 'enter save · esc cancel'
       }
     >
-      <Box flexDirection="column" marginBottom={1}>
-        <Text bold>{s.name}</Text>
-        <Text dimColor>
+      <box marginBottom={1}>
+        <Text dim>
           {[
             s.slug,
             s.channel,
@@ -382,13 +378,11 @@ export function Show({ slug }: { slug: string }) {
             plural(s.episodeCount, 'episode'),
           ].join(' · ')}
         </Text>
-        {s.description ? (
-          <Text wrap="truncate-end">{s.description}</Text>
-        ) : null}
+        {s.description ? <Text truncate>{s.description}</Text> : null}
         <Row label="Page" value={`${site}/shows/${s.slug}`} />
         <Row label="Cover" value={s.coverUrl ?? 'none'} />
         <Row label="Logo" value={s.logoUrl ?? 'none'} />
-      </Box>
+      </box>
 
       {mode.name === 'menu' ? (
         <>
@@ -629,12 +623,11 @@ export function Season({ show, season }: { show: string; season: string }) {
               : '↑↓/tab move · enter next/save · esc cancel'
       }
     >
-      <Box marginBottom={1}>
-        <Text dimColor>
-          {s.name} · {current.slug} ·{' '}
-          {plural(current.episodes.length, 'episode')}
+      <box marginBottom={1}>
+        <Text dim>
+          {current.slug} · {plural(current.episodes.length, 'episode')}
         </Text>
-      </Box>
+      </box>
 
       {mode.name === 'menu' ? (
         <>
@@ -655,8 +648,7 @@ export function Season({ show, season }: { show: string; season: string }) {
       ) : null}
 
       {mode.name === 'url' ? (
-        <Box flexDirection="column">
-          <Text>Any YouTube video can be an episode.</Text>
+        <box>
           <Form
             fields={[
               {
@@ -673,12 +665,12 @@ export function Season({ show, season }: { show: string; season: string }) {
           />
           {mode.busy ? <Loading label="Looking up on YouTube" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'details' ? (
-        <Box flexDirection="column">
-          <Text dimColor>https://youtu.be/{mode.youtubeId}</Text>
+        <box>
+          <Text dim>https://youtu.be/{mode.youtubeId}</Text>
           <Form
             fields={[
               { key: 'title', label: 'Title' },
@@ -695,7 +687,7 @@ export function Season({ show, season }: { show: string; season: string }) {
           />
           {mode.busy ? <Loading label="Adding" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'rename' ? (
@@ -777,7 +769,7 @@ export function Episode({ slug }: { slug: string }) {
     return { episode, show }
   }, [client, slug, revision])
   const [mode, setMode] = useState<EpisodeMode>({ name: 'menu' })
-  const height = useBodyHeight(9)
+  const height = useBodyHeight(8)
 
   useKeys(
     (_, key) => {
@@ -850,12 +842,11 @@ export function Episode({ slug }: { slug: string }) {
               : 'enter save · esc cancel'
       }
     >
-      <Box flexDirection="column" marginBottom={1}>
-        <Text bold>{e.title}</Text>
-        <Text dimColor>
+      <box marginBottom={1}>
+        <Text dim>
           {show.name} › {seasonTitle}
         </Text>
-        <Box marginTop={1} flexDirection="column">
+        <box marginTop={1}>
           <Row
             label="Page"
             value={`${site}/shows/${show.slug}/${e.season}/${e.slug}`}
@@ -863,8 +854,8 @@ export function Episode({ slug }: { slug: string }) {
           <Row label="YouTube" value={`https://youtu.be/${e.youtubeId}`} />
           <Row label="Aired" value={e.airDate} />
           <Row label="Length" value={formatLength(e.durationS)} />
-        </Box>
-      </Box>
+        </box>
+      </box>
 
       {mode.name === 'menu' && writable ? (
         <SelectList
@@ -880,7 +871,7 @@ export function Episode({ slug }: { slug: string }) {
         />
       ) : null}
       {mode.name === 'menu' && !writable ? (
-        <Text dimColor>This token can’t edit this show.</Text>
+        <Text dim>This token can’t edit this show.</Text>
       ) : null}
       {mode.name === 'menu' && mode.error ? (
         <ErrorText>{mode.error}</ErrorText>
@@ -899,7 +890,7 @@ export function Episode({ slug }: { slug: string }) {
       ) : null}
 
       {mode.name === 'season' ? (
-        <Box flexDirection="column">
+        <box>
           <Text>Move to which season?</Text>
           <SelectList
             items={show.seasons
@@ -920,7 +911,7 @@ export function Episode({ slug }: { slug: string }) {
           />
           {mode.busy ? <Loading label="Moving" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </Box>
+        </box>
       ) : null}
 
       {mode.name === 'delete' ? (
