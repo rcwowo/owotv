@@ -3,7 +3,7 @@ import Footer from '@/components/Footer.astro'
 import Head from '@/components/Head.astro'
 import Header from '@/components/Header.astro'
 import { cn } from '@/lib/utils'
-import { SITE } from '@/consts'
+import { getSite } from '@/lib/site'
 
 type Props = {
   title: string
@@ -22,13 +22,14 @@ const {
   headerOverlay = false,
   noindex = false,
 } = Astro.props
+const site = await getSite(Astro.locals)
 ---
 
 <!doctype html>
 <html lang="en" data-header-overlay={headerOverlay ? '' : undefined}>
   <head>
     <Head
-      title={`${title} - ${SITE.TITLE}`}
+      title={`${title} - ${site.name}`}
       description={description}
       image={image}
       noindex={noindex}

@@ -1,166 +1,165 @@
 ---
-import ChannelAvatar from '@/components/channels/ChannelAvatar.astro'
-import ChannelShowcase from '@/components/channels/ChannelShowcase.astro'
 import Container from '@/components/Container.astro'
-import ContentRow from '@/components/ContentRow.astro'
 import ExplorePanel from '@/components/ExplorePanel.astro'
 import FaqAccordion from '@/components/FaqAccordion'
-import ShowCard from '@/components/shows/ShowCard.astro'
-import { buttonVariants } from '@/components/ui/button'
-import GameCard from '@/components/vods/GameCard.astro'
-import VodCard from '@/components/vods/VodCard.astro'
-import { SITE } from '@/consts'
+import CardSection from '@/components/home/CardSection.astro'
+import FeaturedVod from '@/components/home/FeaturedVod.astro'
+import TextPanel from '@/components/home/TextPanel.astro'
 import Layout from '@/layouts/Layout.astro'
-import { channelPath, listChannelSummaries } from '@/lib/channels'
+import { cardLayout } from '@/lib/cards'
+import { isMultiChannel, listChannelSummaries } from '@/lib/channels'
 import { listGames, listVods } from '@/lib/data'
-import { formatStreamDate } from '@/lib/date'
 import { getShows } from '@/lib/shows'
-import { cn } from '@/lib/utils'
-import { Icon } from 'astro-icon/components'
+import { fillText, getSite } from '@/lib/site'
+import {
+  DEFAULT_HERO_BUTTON,
+  isCardSection,
+  isPanelSection,
+  sectionTitle,
+  type HomeSection,
+} from '@owotv/shared'
 
-const [latestVods, games, shows, channels] = await Promise.all([
-  listVods({}, { limit: 12 }),
-  listGames(),
-  getShows(),
-  listChannelSummaries(),
+const site = await getSite(Astro.locals)
+const sections = site.home
+const has = (type: HomeSection['type']) => sections.some((s) => s.type === type)
+/** The most cards any section of a type shows, to fetch that many once. */
+const mostCards = (type: 'vods' | 'games') =>
+  Math.max(
+    0,
+    ...sections.flatMap((s) =>
+      isCardSection(s) && s.type === type ? [cardLayout(s).count] : [],
+    ),
+  )
+
+const vodLimit = Math.max(has('hero') ? 1 : 0, mostCards('vods'))
+const gameLimit = mostCards('games')
+const [latestVods, games, shows, channels, multiChannel] = await Promise.all([
+  vodLimit ? listVods({}, { limit: vodLimit }) : [],
+  gameLimit ? listGames({}, { limit: gameLimit }) : [],
+  has('shows') ? getShows() : [],
+  has('channels') ? listChannelSummaries() : [],
+  isMultiChannel(),
 ])
-const multiChannel = channels.length > 1
 const featuredVod = latestVods[0]
-const recentGames = games.slice(0, 12)
+const faq = site.faq.map((entry) => ({
+  question: fillText(entry.question, site),
+  answer: fillText(entry.answer, site),
+}))
+
+/** Sections with nothing to show are left out. */
+const visible = sections.filter((s) => {
+  switch (s.type) {
+    case 'hero':
+      return Boolean(featuredVod)
+    case 'vods':
+      return latestVods.length > 0
+    case 'games':
+      return games.length > 0
+    case 'shows':
+      return shows.length > 0
+    case 'channels':
+      return multiChannel
+    case 'faq':
+      return faq.length > 0
+    default:
+      return true
+  }
+})
+
+/**
+ * Heroes span the full width. Everything between them sits in one padded
+ * flow, where runs of panels are laid out two to a row.
+ */
+type Block = HomeSection | HomeSection[]
+type Group =
+  { hero: Extract<HomeSection, { type: 'hero' }> } | { flow: Block[] }
+const groups: Group[] = []
+for (const section of visible) {
+  if (section.type === 'hero') {
+    groups.push({ hero: section })
+    continue
+  }
+  let flow = groups.at(-1)
+  if (!flow || !('flow' in flow)) groups.push((flow = { flow: [] }))
+  const last = flow.flow.at(-1)
+  if (isPanelSection(section)) {
+    if (Array.isArray(last)) last.push(section)
+    else flow.flow.push([section])
+  } else flow.flow.push(section)
+}
+
+const headerOverlay = Boolean(groups[0] && 'hero' in groups[0])
+const title = (section: HomeSection) => fillText(sectionTitle(section), site)
 ---
 
 <Layout
   title="Home"
-  description={SITE.DESCRIPTION}
+  description={site.description}
   image={featuredVod?.thumbnailUrl}
-  headerOverlay
+  headerOverlay={headerOverlay}
   className="gap-y-0"
 >
-  {featuredVod && (
-    <section class="relative h-[min(64vh,40rem)] min-h-96">
-      <div class="absolute inset-0 overflow-hidden">
-        <img
-          src={featuredVod.thumbnailUrl}
-          alt=""
-          class="h-full w-full scale-105 object-cover blur-[2px]"
-          fetchpriority="high"
-        />
-        <div class="absolute inset-0 bg-linear-to-t from-background via-background/75 to-background/25" />
-        <div class="absolute inset-0 bg-linear-to-r from-background/85 via-transparent to-background/35" />
+  {groups.map((group) =>
+    'hero' in group ? (
+      <FeaturedVod
+        vod={featuredVod!}
+        multiChannel={multiChannel}
+        buttonLabel={fillText(
+          group.hero.buttonLabel || DEFAULT_HERO_BUTTON,
+          site,
+        )}
+      />
+    ) : (
+      <div class="space-y-10 bg-background py-8 sm:space-y-12 sm:py-10">
+        {group.flow.map((block) =>
+          Array.isArray(block) ? (
+            <Container>
+              <div class="grid gap-8 lg:grid-cols-2 lg:gap-10">
+                {block.map((section, i) => (
+                  <div
+                    class:list={[
+                      'flex flex-col gap-4',
+                      block.length % 2 === 1 &&
+                        i === block.length - 1 &&
+                        'lg:col-span-2',
+                    ]}
+                  >
+                    {section.type === 'text' ? (
+                      <TextPanel
+                        title={title(section)}
+                        body={fillText(section.body, site)}
+                        style={section.style}
+                      />
+                    ) : (
+                      title(section) && (
+                        <h2 class="font-display text-xl font-bold tracking-tight sm:text-2xl">
+                          {title(section)}
+                        </h2>
+                      )
+                    )}
+                    {section.type === 'explore' && <ExplorePanel />}
+                    {section.type === 'faq' && (
+                      <div class="min-h-64 rounded-2xl border border-border/50 bg-card/40 p-4 sm:min-h-72 sm:p-5">
+                        <FaqAccordion items={faq} client:load />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </Container>
+          ) : isCardSection(block) ? (
+            <CardSection
+              section={block}
+              title={title(block)}
+              vods={latestVods}
+              shows={shows}
+              games={games}
+              channels={channels}
+              multiChannel={multiChannel}
+            />
+          ) : null,
+        )}
       </div>
-
-      <div class="relative flex h-full flex-col justify-end pb-8 pt-16 sm:pb-10">
-        <Container class="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
-          <div class="max-w-3xl">
-            <h1 class="font-display text-2xl font-bold leading-[1.2] sm:text-3xl md:text-4xl lg:text-5xl">
-              {featuredVod.title}
-            </h1>
-            {/* The dash hangs in the gap before the details. When they wrap, that
-                puts it left of the row, where the clip path hides it. */}
-            <div class="mt-3 flex flex-wrap items-center gap-x-10 gap-y-1 [clip-path:inset(-4px)] text-base font-semibold text-foreground/70 sm:text-lg">
-              {multiChannel && (
-                <a
-                  href={channelPath(featuredVod.channel.slug)}
-                  class="flex min-w-0 items-center gap-3 transition-colors hover:text-foreground"
-                >
-                  <ChannelAvatar
-                    channel={featuredVod.channel}
-                    class="size-7 text-xs"
-                  />
-                  <span class="truncate">
-                    {featuredVod.channel.displayName}
-                  </span>
-                </a>
-              )}
-              <p class="relative">
-                <span
-                  aria-hidden="true"
-                  class="absolute right-full w-10 text-center text-foreground/40"
-                >
-                  &mdash;
-                </span>
-                Streamed on {formatStreamDate(featuredVod.streamedAt)} •{' '}
-                {featuredVod.duration}
-              </p>
-            </div>
-            <a
-              href={`/watch/${featuredVod.slug}`}
-              class={cn(
-                buttonVariants({ variant: 'secondary', size: 'lg' }),
-                'mt-6 h-10 gap-2 rounded-pill bg-primary px-5 text-primary-foreground shadow-lg hover:bg-primary/90 sm:mt-9 sm:h-11 sm:px-6',
-              )}
-            >
-              <Icon name="lucide:eye" class="size-4" />
-              Watch VOD
-            </a>
-          </div>
-
-          {featuredVod.game?.coverUrl && (
-            <a
-              href={`/games/${featuredVod.game.slug}`}
-              class="group hidden shrink-0 sm:block"
-            >
-              <img
-                src={featuredVod.game.coverUrl}
-                alt={featuredVod.game.name}
-                class="h-36 w-auto rounded-xl border border-white/10 shadow-2xl transition-transform duration-300 group-hover:scale-[1.03] lg:h-40"
-                width="120"
-                height="176"
-              />
-            </a>
-          )}
-        </Container>
-      </div>
-    </section>
+    ),
   )}
-
-  <div class="space-y-10 bg-background py-8 sm:space-y-12 sm:py-10">
-    <ContentRow title="Latest VODs" viewAllHref="/vods">
-      {latestVods.map((vod) => (
-        <div class="content-row-card">
-          <VodCard vod={vod} showChannel={multiChannel} />
-        </div>
-      ))}
-    </ContentRow>
-
-    {shows.length > 0 && (
-      <ContentRow title="Featured Shows" viewAllHref="/shows">
-        {shows.map((show) => (
-          <div class="content-row-card">
-            <ShowCard show={show} showChannel={multiChannel} />
-          </div>
-        ))}
-      </ContentRow>
-    )}
-
-    {multiChannel && <ChannelShowcase channels={channels} />}
-
-    <ContentRow title="Recently Played Games" viewAllHref="/games">
-      {recentGames.map((game) => (
-        <div class="w-28 shrink-0 sm:w-32">
-          <GameCard game={game} sort="recent" />
-        </div>
-      ))}
-    </ContentRow>
-
-    <Container>
-      <div class="grid gap-8 lg:grid-cols-2 lg:gap-10">
-        <div class="flex flex-col gap-4">
-          <h2 class="font-display text-xl font-bold tracking-tight sm:text-2xl">
-            Explore {SITE.TITLE}
-          </h2>
-          <ExplorePanel />
-        </div>
-
-        <div class="flex flex-col gap-4">
-          <h2 class="font-display text-xl font-bold tracking-tight sm:text-2xl">
-            Frequently Asked Questions
-          </h2>
-          <div class="min-h-64 rounded-2xl border border-border/50 bg-card/40 p-4 sm:min-h-72 sm:p-5">
-            <FaqAccordion siteTitle={SITE.TITLE} client:load />
-          </div>
-        </div>
-      </div>
-    </Container>
-  </div>
 </Layout>

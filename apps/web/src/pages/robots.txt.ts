@@ -7,7 +7,7 @@ Allow: /
 Sitemap: ${sitemapURL.href}
 `
 
-export const GET: APIRoute = ({ site }) => {
-  const sitemapURL = new URL('sitemap.xml', site)
+export const GET: APIRoute = ({ url }) => {
+  const sitemapURL = new URL('/sitemap.xml', url.origin)
   return new Response(getRobotsTxt(sitemapURL))
 }

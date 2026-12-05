@@ -25,7 +25,8 @@ const escapeXml = (value: string) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;')
 
-export const GET: APIRoute = async ({ site }) => {
+export const GET: APIRoute = async ({ url }) => {
+  const site = url.origin
   const [vods, channels, shows, games, months] = await Promise.all([
     listVods(),
     listChannelSummaries(),

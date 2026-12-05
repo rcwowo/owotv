@@ -17,7 +17,13 @@ import type {
   CreateVodInput,
   UpdateChannelInput,
   UpdateVodInput,
+  SiteSettingKey,
+  SiteSettings,
+  SiteSettingsPatch,
+  SiteAssetExtension,
 } from '@owotv/shared'
+import { siteAssetTypes } from '@owotv/shared'
+import { siteAssetFileName } from './site'
 
 export class ApiRequestError extends Error {
   constructor(
@@ -28,7 +34,10 @@ export class ApiRequestError extends Error {
   }
 }
 
-type Body = { json: unknown } | { raw: string }
+type Body =
+  | { json: unknown }
+  | { raw: string }
+  | { bytes: Uint8Array<ArrayBuffer>; type: string }
 
 export class ApiClient {
   readonly baseUrl: string
@@ -43,7 +52,9 @@ export class ApiClient {
   private async request<T>(method: string, path: string, body?: Body) {
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (this.token) headers.Authorization = `Bearer ${this.token}`
-    if (body) headers['Content-Type'] = 'application/json'
+    if (body) {
+      headers['Content-Type'] = 'bytes' in body ? body.type : 'application/json'
+    }
 
     const url = `${this.baseUrl}/api${path}`
     let res: Response
@@ -51,11 +62,13 @@ export class ApiClient {
       res = await fetch(url, {
         method,
         headers,
-        body: body
-          ? 'raw' in body
+        body: !body
+          ? undefined
+          : 'raw' in body
             ? body.raw
-            : JSON.stringify(body.json)
-          : undefined,
+            : 'bytes' in body
+              ? body.bytes
+              : JSON.stringify(body.json),
       })
     } catch (err) {
       const cause = (err as Error & { cause?: Error }).cause
@@ -250,5 +263,38 @@ export class ApiClient {
       'DELETE',
       `/vods/${encodeURIComponent(slug)}/chat`,
     )
+  }
+
+  getSite() {
+    return this.request<SiteSettings>('GET', '/site')
+  }
+
+  /** Replaces the keys sent; the rest stay as they are. */
+  updateSite(patch: SiteSettingsPatch) {
+    return this.request<SiteSettings>('PATCH', '/site', { json: patch })
+  }
+
+  /** Replaces every setting; keys left out go back to their default. */
+  replaceSite(settings: SiteSettingsPatch) {
+    return this.request<SiteSettings>('PUT', '/site', { json: settings })
+  }
+
+  resetSite(key: SiteSettingKey) {
+    return this.request<SiteSettings>(
+      'DELETE',
+      `/site/${encodeURIComponent(key)}`,
+    )
+  }
+
+  /** Uploads an image and returns the site path it's served at. */
+  async uploadSiteAsset(
+    bytes: Uint8Array<ArrayBuffer>,
+    ext: SiteAssetExtension,
+  ) {
+    const file = await siteAssetFileName(bytes, ext)
+    return this.request<{ path: string }>('PUT', `/site/assets/${file}`, {
+      bytes,
+      type: siteAssetTypes[ext],
+    })
   }
 }

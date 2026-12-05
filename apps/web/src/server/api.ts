@@ -33,6 +33,12 @@ import {
   updateChannel,
   updateVod,
   verifyToken,
+  getSiteSettings,
+  isSiteSettingKey,
+  replaceSiteSettings,
+  resetSiteSetting,
+  siteAssetExtension,
+  updateSiteSettings,
   type Store,
   type TokenIdentity,
 } from '@owotv/core'
@@ -55,12 +61,19 @@ import {
   MAX_EMOTE_SET_BYTES,
   updateChannelInput,
   updateVodInput,
+  MAX_SITE_ASSET_BYTES,
+  siteAssetFile,
+  siteAssetKey,
+  siteAssetPath,
+  siteAssetTypes,
+  siteSettingsBody,
+  siteSettingsPatch,
 } from '@owotv/shared'
 import { eq } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { docsHtml, openApiSpec } from './openapi'
-import { ZodError } from 'zod'
+import { z, ZodError } from 'zod'
 
 export const PURGE_HEADER = 'X-Owotv-Purge'
 
@@ -162,6 +175,7 @@ async function serveObject(
   key: string,
   request: Request,
   cacheControl: string,
+  extraHeaders: Record<string, string> = {},
 ) {
   const object = await bucket.get(key, { onlyIf: request.headers })
   if (!object) return new Response('Not found', { status: 404 })
@@ -170,6 +184,7 @@ async function serveObject(
     'Content-Type': 'application/json',
     'Cache-Control': cacheControl,
     ETag: object.httpEtag,
+    ...extraHeaders,
   })
   if (!('body' in object)) return new Response(null, { status: 304, headers })
   return new Response(object.body, { headers })
@@ -223,6 +238,96 @@ app.get('/emotes/:file{[0-9a-f]{16}\\.json}', (c) =>
     'public, max-age=31536000, immutable',
   ),
 )
+
+/** Site settings can only be changed by admins not limited to a channel. */
+const requireSiteAdmin = createMiddleware<ApiEnv>(async (c, next) => {
+  if (c.var.token.channelId !== null) {
+    throw new HttpError(
+      403,
+      'Only admins not limited to a channel can change site settings',
+    )
+  }
+  await next()
+})
+
+app.get('/site', async (c) => c.json(await getSiteSettings(c.var.store.db)))
+
+/** For editors: `owotv site export` points `$schema` here. */
+app.get('/site/schema.json', (c) =>
+  c.json(z.toJSONSchema(siteSettingsPatch, { io: 'input' })),
+)
+
+app.patch('/site', requireRole('admin'), requireSiteAdmin, async (c) => {
+  const patch = siteSettingsBody.parse(await readJson(c))
+  const site = await updateSiteSettings(c.var.store.db, patch)
+  purge(c, CONTENT_CACHE_TAG)
+  return c.json(site)
+})
+
+app.put('/site', requireRole('admin'), requireSiteAdmin, async (c) => {
+  const body = siteSettingsBody.parse(await readJson(c))
+  const site = await replaceSiteSettings(c.var.store.db, body)
+  purge(c, CONTENT_CACHE_TAG)
+  return c.json(site)
+})
+
+app.get('/site/assets/:file', (c) => {
+  const file = c.req.param('file')
+  const ext = siteAssetExtension(file)
+  if (!siteAssetFile.test(file) || !ext) {
+    return c.text('Not found', 404)
+  }
+  return serveObject(
+    c.env.BUCKET,
+    siteAssetKey(file),
+    c.req.raw,
+    'public, max-age=31536000, immutable',
+    {
+      'Content-Type': siteAssetTypes[ext],
+      'X-Content-Type-Options': 'nosniff',
+      // SVGs can hold scripts. This keeps them inert when opened directly.
+      'Content-Security-Policy':
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    },
+  )
+})
+
+app.put(
+  '/site/assets/:file',
+  requireRole('admin'),
+  requireSiteAdmin,
+  async (c) => {
+    const file = c.req.param('file')
+    const ext = siteAssetExtension(file)
+    if (!siteAssetFile.test(file) || !ext) {
+      throw new HttpError(
+        400,
+        `Name the file <hash>.<ext>, with one of: ${Object.keys(siteAssetTypes).join(', ')}`,
+      )
+    }
+    const body = new Uint8Array(await readLimitedBody(c, MAX_SITE_ASSET_BYTES))
+    if ((await sha256Hex(body)).slice(0, 16) !== file.split('.')[0]) {
+      throw new HttpError(400, 'File does not match its hash')
+    }
+    const key = siteAssetKey(file)
+    if (!(await c.env.BUCKET.head(key))) {
+      await c.env.BUCKET.put(key, body, {
+        httpMetadata: { contentType: siteAssetTypes[ext] },
+      })
+    }
+    return c.json({ path: siteAssetPath(file) })
+  },
+)
+
+app.delete('/site/:key', requireRole('admin'), requireSiteAdmin, async (c) => {
+  const key = c.req.param('key')
+  if (!isSiteSettingKey(key)) {
+    throw new NotFoundError(`No site setting "${key}"`)
+  }
+  const site = await resetSiteSetting(c.var.store.db, key)
+  purge(c, CONTENT_CACHE_TAG)
+  return c.json(site)
+})
 
 app.get('/me', requireRole('read'), async (c) => {
   const { token, store } = c.var

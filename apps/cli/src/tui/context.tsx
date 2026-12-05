@@ -17,6 +17,7 @@ export type Route =
   | { name: 'episode'; slug: string }
   | { name: 'instances' }
   | { name: 'instance'; edit?: string }
+  | { name: 'site' }
 
 export interface AppState {
   config: CliConfig

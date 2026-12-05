@@ -45,6 +45,9 @@
   --color-brand-foreground: var(--brand-foreground);
   --color-additive: var(--additive);
   --color-additive-foreground: var(--additive-foreground);
+  --color-info: var(--info);
+  --color-notice: var(--notice);
+  --color-danger: var(--danger);
 
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
@@ -81,6 +84,9 @@
     --additive: var(--chart-2, oklch(0.626 0.129 158.3));
     --additive-foreground: var(--primary-foreground);
     --destructive-foreground: oklch(0.985 0 0);
+    --info: var(--chart-3, oklch(0.55 0.15 250));
+    --notice: var(--chart-4, oklch(0.72 0.16 75));
+    --danger: var(--destructive);
     --font-display: var(--font-sans);
     --radius: 0.5rem;
   }
@@ -130,4 +136,32 @@
   display: inline-block;
   background-color: var(--foreground);
   mask: var(--glyph) center / contain no-repeat;
+}
+
+/*
+  Card columns per breakpoint, set inline as --cols-base … --cols-xl.
+  Home page rows and grids both read the result from --cols.
+*/
+.card-cols {
+  --cols: var(--cols-base);
+}
+@media (min-width: 40rem) {
+  .card-cols {
+    --cols: var(--cols-sm);
+  }
+}
+@media (min-width: 48rem) {
+  .card-cols {
+    --cols: var(--cols-md);
+  }
+}
+@media (min-width: 64rem) {
+  .card-cols {
+    --cols: var(--cols-lg);
+  }
+}
+@media (min-width: 80rem) {
+  .card-cols {
+    --cols: var(--cols-xl);
+  }
 }

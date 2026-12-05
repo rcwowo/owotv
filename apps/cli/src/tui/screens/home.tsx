@@ -3,7 +3,7 @@ import { Frame, SelectList, type ListItem } from '../components'
 import { useApp, useKeys, type Route } from '../context'
 
 export function Home() {
-  const { config, push, canWrite } = useApp()
+  const { config, push, canWrite, me } = useApp()
   const { exit } = useInkApp()
 
   useKeys((input, key) => {
@@ -42,6 +42,16 @@ export function Home() {
             detail: 'streamers on this site',
             value: { name: 'channels' } as Route,
           },
+          ...(me?.role === 'admin' && !me.channel
+            ? [
+                {
+                  key: 'site',
+                  label: 'Site settings',
+                  detail: 'name, logo, home page and FAQ',
+                  value: { name: 'site' } as Route,
+                },
+              ]
+            : []),
         ]
       : []),
     {

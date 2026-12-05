@@ -184,6 +184,20 @@ export const apiTokens = sqliteTable('api_tokens', {
   revokedAt: integer('revoked_at', { mode: 'timestamp' }),
 })
 
+/**
+ * Site customization. Each row holds one top-level key of `SiteSettings` from
+ * `@owotv/shared`; a missing row means that key uses its default.
+ */
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  /**
+   * JSON, written and read by hand: drizzle's json mode stores a `null`
+   * value as SQL NULL, which the column doesn't allow.
+   */
+  value: text('value').notNull(),
+  updatedAt: updatedAt(),
+})
+
 export type Channel = typeof channels.$inferSelect
 export type ChannelSlugAlias = typeof channelSlugAliases.$inferSelect
 export type Game = typeof games.$inferSelect

@@ -78,6 +78,8 @@ export function SelectList<T>({
   isActive = true,
   empty = 'Nothing here yet.',
   onKey,
+  initialIndex = 0,
+  onHighlight,
 }: {
   items: ListItem<T>[]
   onSelect: (item: ListItem<T>) => void
@@ -86,9 +88,14 @@ export function SelectList<T>({
   height: number
   isActive?: boolean
   empty?: string
+  /** Where the cursor starts. Remount the list (change its key) to move it. */
+  initialIndex?: number
+  onHighlight?: (index: number) => void
 }) {
-  const [index, setIndex] = useState(0)
+  const [index, setIndex] = useState(initialIndex)
   const max = items.length - 1
+
+  useEffect(() => onHighlight?.(index), [index])
 
   useEffect(() => {
     if (index > max || index < 0) setIndex(Math.max(0, Math.min(index, max)))
@@ -97,6 +104,8 @@ export function SelectList<T>({
   useKeys(
     (input, key) => {
       const move = (to: number) => setIndex(Math.max(0, Math.min(max, to)))
+      // Shift+↑↓ is left for the screen, e.g. to reorder.
+      if (key.shift && (key.upArrow || key.downArrow)) return
       if (key.upArrow || input === 'k') move(index - 1)
       else if (key.downArrow || input === 'j') move(index + 1)
       else if (key.pageUp) move(index - height)
@@ -158,6 +167,8 @@ export interface FormField {
   label: string
   placeholder?: string
   mask?: boolean
+  /** A fixed set of values, picked with ←→ instead of typed. */
+  options?: readonly string[]
 }
 
 export function Form({
@@ -180,6 +191,8 @@ export function Form({
   const [focus, setFocus] = useState(0)
   const width = Math.max(...fields.map((f) => f.label.length)) + 2
 
+  const focused = fields[focus]
+
   useKeys(
     (_, key) => {
       if (key.escape) onCancel()
@@ -187,6 +200,17 @@ export function Form({
         setFocus((f) => Math.max(0, f - 1))
       else if (key.downArrow || key.tab)
         setFocus((f) => Math.min(fields.length - 1, f + 1))
+      else if (focused?.options && (key.leftArrow || key.rightArrow)) {
+        const { options } = focused
+        const at = options.indexOf(values[focused.key] ?? '')
+        const next =
+          (Math.max(0, at) + (key.rightArrow ? 1 : -1) + options.length) %
+          options.length
+        onChange({ ...values, [focused.key]: options[next]! })
+      } else if (focused?.options && key.return) {
+        if (focus === fields.length - 1) onSubmit()
+        else setFocus(focus + 1)
+      }
     },
     { isActive },
   )
@@ -198,17 +222,27 @@ export function Form({
           <Box width={width} flexShrink={0}>
             <Text color={i === focus ? ACCENT : undefined}>{field.label}</Text>
           </Box>
-          <TextInput
-            value={values[field.key] ?? ''}
-            placeholder={field.placeholder}
-            mask={field.mask ? '•' : undefined}
-            focus={isActive && i === focus}
-            showCursor={isActive && i === focus}
-            onChange={(v) => onChange({ ...values, [field.key]: v })}
-            onSubmit={() =>
-              i === fields.length - 1 ? onSubmit() : setFocus(i + 1)
-            }
-          />
+          {field.options ? (
+            <Text>
+              <Text dimColor={!(isActive && i === focus)}>‹ </Text>
+              <Text color={isActive && i === focus ? ACCENT : undefined}>
+                {values[field.key] || field.options[0]}
+              </Text>
+              <Text dimColor={!(isActive && i === focus)}> ›</Text>
+            </Text>
+          ) : (
+            <TextInput
+              value={values[field.key] ?? ''}
+              placeholder={field.placeholder}
+              mask={field.mask ? '•' : undefined}
+              focus={isActive && i === focus}
+              showCursor={isActive && i === focus}
+              onChange={(v) => onChange({ ...values, [field.key]: v })}
+              onSubmit={() =>
+                i === fields.length - 1 ? onSubmit() : setFocus(i + 1)
+              }
+            />
+          )}
         </Box>
       ))}
     </Box>

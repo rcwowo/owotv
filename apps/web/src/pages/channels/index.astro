@@ -1,18 +1,16 @@
 ---
 import Breadcrumbs from '@/components/Breadcrumbs.astro'
 import ChannelAvatar from '@/components/channels/ChannelAvatar.astro'
-import { SITE } from '@/consts'
 import Layout from '@/layouts/Layout.astro'
 import { channelPath, listChannelSummaries } from '@/lib/channels'
+import { getSite } from '@/lib/site'
 import { cn } from '@/lib/utils'
 
 const channels = await listChannelSummaries()
+const site = await getSite(Astro.locals)
 ---
 
-<Layout
-  title="Channels"
-  description={`Every channel archived on ${SITE.TITLE}`}
->
+<Layout title="Channels" description={`Every channel archived on ${site.name}`}>
   <div class="mx-auto max-w-(--breakpoint-xl) px-4 sm:px-6 lg:px-8">
     <div class="space-y-4 py-4">
       <Breadcrumbs items={[{ label: 'Channels', icon: 'lucide:users' }]} />

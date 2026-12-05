@@ -5,22 +5,9 @@ interface Badge {
   title: string
 }
 
-export type Site = {
-  TITLE: string
-  DESCRIPTION: string
-  EMAIL: string
-}
-
 export type Link = {
   href: string
   label: string
-}
-
-export const SITE: Site = {
-  TITLE: 'owoTV',
-  DESCRIPTION:
-    'A fully featured archive of my past livestreams. Complete with chat replay and other features.',
-  EMAIL: 'riley@rcw.lol',
 }
 
 /** The header's Browse menu. */
@@ -29,15 +16,6 @@ export const BROWSE_LINKS: Link[] = [
   { href: '/games', label: 'Games' },
   { href: '/shows', label: 'Shows' },
 ]
-
-export const FOOTER_LINKS: Link[] = [
-  { href: 'https://github.com/rcwowo/owotv', label: 'Source Code' },
-  { href: 'riley@rcw.lol', label: 'Support Email' },
-  { href: '/rss.xml', label: 'RSS' },
-  { href: '/api/docs', label: 'API' },
-]
-
-export const RCW_URL = 'https://rcw.lol'
 
 export const BADGES: Record<string, Badge> = {
   broadcaster: {

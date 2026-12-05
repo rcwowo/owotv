@@ -3,6 +3,7 @@ import { chat } from './commands/chat'
 import { instance } from './commands/instance'
 import { login, whoami } from './commands/login'
 import { episode, season, show } from './commands/show'
+import { site } from './commands/site'
 import { token } from './commands/token'
 import { vod } from './commands/vod'
 import { errorMessage } from './output'
@@ -18,6 +19,7 @@ const commands = {
   season,
   episode,
   token,
+  site,
 }
 
 const usage = `owotv <command>

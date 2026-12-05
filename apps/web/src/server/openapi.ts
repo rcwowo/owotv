@@ -20,6 +20,9 @@ import {
   emoteSet,
   MAX_CHAT_SEGMENT_BYTES,
   MAX_EMOTE_SET_BYTES,
+  MAX_SITE_ASSET_BYTES,
+  siteSettings,
+  siteSettingsPatch,
   updateChannelInput,
   updateVodInput,
 } from '@owotv/shared'
@@ -72,6 +75,14 @@ Chat is split into time windows of \`segmentSeconds\` (300 to 3600). Segment \`n
 
 Each message is \`[offsetSeconds, userIndex, fragments]\`. \`userIndex\` points into the segment's \`users\`. A fragment is plain text, or \`[text, twitchEmoteId]\` for a Twitch emote.
 
+## Site settings
+
+\`GET /api/site\` returns the site's name, description, logo, footer, home page layout, and FAQ. Changing them needs an admin token not limited to a channel. \`PATCH /api/site\` replaces only the top-level keys you send, \`PUT /api/site\` replaces everything (keys left out go back to their default), and \`DELETE /api/site/{key}\` resets one key. Every change refreshes the site's cached pages.
+
+Images can be any http(s) URL, or uploaded with \`PUT /api/site/assets/{hash}.{ext}\`, where \`hash\` is the first 16 hex characters of the file's SHA-256. The response's \`path\` is what to put in the settings.
+
+The \`owotv site\` commands and the TUI's Site settings screen do all of this for you.
+
 ## Errors
 
 Errors return \`{ "error": "…" }\`. Validation errors (400) add \`issues\`, and conflicts (409) add the \`slug\` of the existing record.
@@ -108,6 +119,8 @@ registry.add(updateEpisodeInput, {
   id: 'UpdateEpisode',
   description: 'Only the fields you send are changed',
 })
+registry.add(siteSettings, { id: 'SiteSettings' })
+registry.add(siteSettingsPatch, { id: 'UpdateSiteSettings' })
 registry.add(apiMe, { id: 'Me' })
 registry.add(apiError, { id: 'Error' })
 registry.add(chatManifest, { id: 'ChatManifest' })
@@ -161,7 +174,125 @@ const writeErrors = {
 }
 const noContent = { 204: { description: 'Done' } }
 
+const siteKey = path(
+  'key',
+  'Top-level settings key',
+  '^(name|description|logo|favicon|socialImage|footer|home|faq)$',
+)
+const siteAdminErrors = { 401: errors.unauthorized, 403: errors.forbidden }
+
 const paths = {
+  '/api/site': {
+    get: {
+      tags: ['Site'],
+      operationId: 'getSite',
+      summary: 'Get the site settings',
+      description:
+        'Every key is filled in, with defaults for what was never set.',
+      security: [],
+      responses: { 200: ok('SiteSettings') },
+    },
+    patch: {
+      tags: ['Site'],
+      operationId: 'updateSite',
+      summary: 'Change some settings',
+      description:
+        'Needs an admin token not limited to a channel. Each top-level key you send is replaced whole.',
+      security: auth,
+      requestBody: body('UpdateSiteSettings'),
+      responses: {
+        200: ok('SiteSettings'),
+        400: errors.badRequest,
+        ...siteAdminErrors,
+      },
+    },
+    put: {
+      tags: ['Site'],
+      operationId: 'replaceSite',
+      summary: 'Replace all settings',
+      description:
+        'Needs an admin token not limited to a channel. Keys left out go back to their default.',
+      security: auth,
+      requestBody: body('UpdateSiteSettings'),
+      responses: {
+        200: ok('SiteSettings'),
+        400: errors.badRequest,
+        ...siteAdminErrors,
+      },
+    },
+  },
+  '/api/site/{key}': {
+    parameters: [siteKey],
+    delete: {
+      tags: ['Site'],
+      operationId: 'resetSiteSetting',
+      summary: 'Reset one setting to its default',
+      security: auth,
+      responses: {
+        200: ok('SiteSettings'),
+        ...siteAdminErrors,
+        404: errors.notFound,
+      },
+    },
+  },
+  '/api/site/schema.json': {
+    get: {
+      tags: ['Site'],
+      operationId: 'getSiteSchema',
+      summary: 'JSON Schema for the settings',
+      description:
+        'For editor completion. `owotv site export` sets `$schema` to this.',
+      security: [],
+      responses: { 200: { description: 'A JSON Schema' } },
+    },
+  },
+  '/api/site/assets/{file}': {
+    parameters: [
+      path(
+        'file',
+        'The first 16 hex characters of the SHA-256, then the extension',
+        '^[0-9a-f]{16}\\.(png|jpg|jpeg|webp|avif|gif|svg|ico)$',
+      ),
+    ],
+    get: {
+      tags: ['Site'],
+      operationId: 'getSiteAsset',
+      summary: 'Get an uploaded image',
+      security: [],
+      responses: {
+        200: { description: 'The image' },
+        404: { description: 'Not found' },
+      },
+    },
+    put: {
+      tags: ['Site'],
+      operationId: 'uploadSiteAsset',
+      summary: 'Upload an image',
+      description: `Needs an admin token not limited to a channel. Send the file as the body, up to ${MAX_SITE_ASSET_BYTES / 1024 / 1024} MB.`,
+      security: auth,
+      requestBody: {
+        required: true,
+        content: {
+          'image/*': { schema: { type: 'string', format: 'binary' } },
+        },
+      },
+      responses: {
+        200: {
+          description: 'Uploaded',
+          ...json({
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Use this in the settings' },
+            },
+            required: ['path'],
+          }),
+        },
+        400: errors.badRequest,
+        ...siteAdminErrors,
+        413: errors.tooLarge,
+      },
+    },
+  },
   '/api/me': {
     get: {
       tags: ['Tokens'],
@@ -601,6 +732,7 @@ export function openApiSpec(origin: string) {
       { name: 'Shows', description: 'Shows, their seasons, and episodes' },
       { name: 'Chat replay', description: 'Public, cached chat files' },
       { name: 'Chat upload', description: 'Adding and replacing chat' },
+      { name: 'Site', description: 'Name, logo, home page and FAQ' },
       { name: 'Tokens', description: 'API token details' },
     ],
     paths,

@@ -9,6 +9,7 @@ import { Home } from './screens/home'
 import { Import } from './screens/import'
 import { InstanceForm, Instances } from './screens/instances'
 import { Episode, Season, Show, Shows } from './screens/shows'
+import { Site } from './screens/site'
 import { Vod } from './screens/vod'
 import { Vods } from './screens/vods'
 
@@ -38,6 +39,8 @@ function Screen({ route }: { route: Route }) {
       return <Instances />
     case 'instance':
       return <InstanceForm edit={route.edit} />
+    case 'site':
+      return <Site />
   }
 }
 

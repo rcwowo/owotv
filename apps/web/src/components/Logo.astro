@@ -1,6 +1,7 @@
 ---
 import Link from '@/components/Link.astro'
-import { SITE } from '@/consts'
+import LogoMark from '@/components/LogoMark.astro'
+import { getSite } from '@/lib/site'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -8,22 +9,21 @@ interface Props {
 }
 
 const { class: className } = Astro.props
+const site = await getSite(Astro.locals)
 ---
 
 <Link
   href="/"
   class={cn('logo group inline-flex shrink-0 items-center', className)}
-  aria-label={SITE.TITLE}
+  aria-label={site.name}
 >
   <span class="logo-mark relative inline-block h-5 sm:h-6">
-    <span
-      class="logo-face glyph block aspect-465/203 h-full"
-      style="--glyph: url(/static/logo-transparent.png)"
-      aria-hidden="true"
-    ></span>
-    <span class="logo-tv" aria-hidden="true">
-      tv
-    </span>
+    <LogoMark class="block h-full" textClass="text-lg sm:text-xl" />
+    {site.logo.badge && (
+      <span class="logo-badge" aria-hidden="true">
+        {site.logo.badge}
+      </span>
+    )}
   </span>
 </Link>
 
@@ -32,9 +32,10 @@ const { class: className } = Astro.props
     transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .logo-tv {
+  .logo-badge {
     position: absolute;
-    right: -0.9rem;
+    left: calc(100% - 0.1rem);
+    white-space: nowrap;
     top: -0.2rem;
     font-family: var(--font-sans);
     font-size: 0.8rem;
@@ -54,8 +55,8 @@ const { class: className } = Astro.props
     transform: scale(1.05) rotate(5deg);
   }
 
-  .logo:hover .logo-tv,
-  .logo:focus-visible .logo-tv {
+  .logo:hover .logo-badge,
+  .logo:focus-visible .logo-badge {
     transform: translateY(-1px);
     text-shadow: 0 0 14px color-mix(in oklab, var(--brand) 55%, transparent);
   }
@@ -66,7 +67,7 @@ const { class: className } = Astro.props
 
   @media (prefers-reduced-motion: reduce) {
     .logo-mark,
-    .logo-tv {
+    .logo-badge {
       transition: none;
     }
 
@@ -75,8 +76,8 @@ const { class: className } = Astro.props
       transform: none;
     }
 
-    .logo:hover .logo-tv,
-    .logo:focus-visible .logo-tv {
+    .logo:hover .logo-badge,
+    .logo:focus-visible .logo-badge {
       transform: none;
       text-shadow: none;
     }

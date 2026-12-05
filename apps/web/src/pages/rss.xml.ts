@@ -1,15 +1,18 @@
 import rss from '@astrojs/rss'
-import { SITE } from '@/consts'
 import { listVods } from '@/lib/data'
+import { getSite } from '@/lib/site'
 import type { APIContext } from 'astro'
 
 export async function GET(context: APIContext) {
-  const vods = await listVods({}, { limit: 50 })
+  const [vods, site] = await Promise.all([
+    listVods({}, { limit: 50 }),
+    getSite(context.locals),
+  ])
 
   return rss({
-    title: SITE.TITLE,
-    description: SITE.DESCRIPTION,
-    site: context.site!,
+    title: site.name,
+    description: site.description,
+    site: context.url.origin,
     stylesheet: '/pretty-feed-v3.xsl',
     items: vods.map((vod) => {
       const game = vod.game?.name ?? 'Other'

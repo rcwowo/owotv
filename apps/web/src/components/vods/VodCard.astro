@@ -16,7 +16,7 @@ const subtitle = [showChannel && vod.channel.displayName, vod.game?.name]
   .join(' • ')
 ---
 
-<div class="relative aspect-video">
+<div class="@container relative aspect-video">
   <a
     href={`/watch/${vod.slug}`}
     class="group relative block h-full w-full overflow-hidden rounded-xl border border-border/60 bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
@@ -31,10 +31,10 @@ const subtitle = [showChannel && vod.channel.displayName, vod.game?.name]
     <div class="pointer-events-none absolute inset-0 bg-linear-to-t from-black/75 via-black/20 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"></div>
 
     <div class="absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-2">
-      <span class="rounded-pill border border-white/10 bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+      <span class="rounded-pill border border-white/10 bg-black/55 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-white backdrop-blur-sm @max-[15rem]:hidden">
         {formatStreamDate(vod.streamedAt)}
       </span>
-      <span class="inline-flex items-center gap-1 rounded-pill border border-white/10 bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+      <span class="ml-auto inline-flex items-center gap-1 rounded-pill whitespace-nowrap border border-white/10 bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
         <Icon name="lucide:clock" class="size-3 shrink-0 opacity-80" />
         {vod.duration}
       </span>

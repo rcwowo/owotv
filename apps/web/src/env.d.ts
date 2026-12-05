@@ -10,3 +10,10 @@ interface Window {
     set(preference: ThemePreference): void
   }
 }
+
+declare namespace App {
+  interface Locals {
+    /** Memoized by `getSite` in `lib/site.ts`. */
+    site?: Promise<import('@owotv/shared').SiteSettings>
+  }
+}

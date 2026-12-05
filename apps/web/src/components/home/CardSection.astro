@@ -1,0 +1,59 @@
+---
+import ChannelTile from '@/components/channels/ChannelTile.astro'
+import ContentRow from '@/components/ContentRow.astro'
+import ShowCard from '@/components/shows/ShowCard.astro'
+import GameCard from '@/components/vods/GameCard.astro'
+import VodCard from '@/components/vods/VodCard.astro'
+import { cardLayout } from '@/lib/cards'
+import type { ChannelSummary } from '@/lib/channels'
+import type { GameSummary, VodSummary } from '@/lib/data'
+import type { Show } from '@/lib/shows'
+import type { CardSection } from '@owotv/shared'
+
+interface Props {
+  section: CardSection
+  title: string
+  vods: VodSummary[]
+  shows: Show[]
+  games: GameSummary[]
+  channels: ChannelSummary[]
+  multiChannel: boolean
+}
+
+const { section, title, vods, shows, games, channels, multiChannel } =
+  Astro.props
+const { layout, cols, count, itemClass } = cardLayout(section)
+const viewAll = {
+  vods: '/vods',
+  shows: '/shows',
+  games: '/games',
+  channels: '/channels',
+}[section.type]
+---
+
+<ContentRow title={title} viewAllHref={viewAll} layout={layout} cols={cols}>
+  {section.type === 'vods' &&
+    vods.slice(0, count).map((vod, i) => (
+      <div class={itemClass(i)}>
+        <VodCard vod={vod} showChannel={multiChannel} />
+      </div>
+    ))}
+  {section.type === 'shows' &&
+    shows.slice(0, count).map((show, i) => (
+      <div class={itemClass(i)}>
+        <ShowCard show={show} showChannel={multiChannel} />
+      </div>
+    ))}
+  {section.type === 'games' &&
+    games.slice(0, count).map((game, i) => (
+      <div class={itemClass(i)}>
+        <GameCard game={game} sort="recent" />
+      </div>
+    ))}
+  {section.type === 'channels' &&
+    channels.slice(0, count).map((channel, i) => (
+      <div class={itemClass(i)}>
+        <ChannelTile channel={channel} />
+      </div>
+    ))}
+</ContentRow>

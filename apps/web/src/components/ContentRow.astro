@@ -1,11 +1,17 @@
 ---
 import Container from '@/components/Container.astro'
+import { columnsStyle, DEFAULT_COLUMNS, type Columns } from '@/lib/cards'
 import { cn } from '@/lib/utils'
+import type { CardLayout } from '@owotv/shared'
 
 interface Props {
   title: string
   viewAllHref?: string
   viewAllLabel?: string
+  /** `row` scrolls sideways; `grid` wraps. Wrap each row card in `.content-row-card`. */
+  layout?: CardLayout
+  /** Cards per row at each breakpoint. Rows also show a peek of the next. */
+  cols?: Columns
   class?: string
 }
 
@@ -13,11 +19,14 @@ const {
   title,
   viewAllHref,
   viewAllLabel = 'View all',
+  layout = 'row',
+  cols = DEFAULT_COLUMNS,
   class: className,
 } = Astro.props
+const style = columnsStyle(cols)
 ---
 
-<section class={cn('content-row-section space-y-4', className)}>
+<section class={cn('content-row-section space-y-4', className)} style={style}>
   <Container>
     <div class="flex items-baseline justify-between gap-4">
       <h2 class="font-display text-xl font-bold tracking-tight sm:text-2xl">
@@ -34,13 +43,21 @@ const {
     </div>
   </Container>
 
-  <Container class="content-row-outer">
-    <div class="content-row-scroll overflow-x-auto overscroll-x-contain pb-1">
-      <div class="content-row-track flex w-max min-w-full">
+  {layout === 'grid' ? (
+    <Container>
+      <div class="content-grid card-cols">
         <slot />
       </div>
-    </div>
-  </Container>
+    </Container>
+  ) : (
+    <Container class="content-row-outer card-cols">
+      <div class="content-row-scroll overflow-x-auto overscroll-x-contain pb-1">
+        <div class="content-row-track flex w-max min-w-full">
+          <slot />
+        </div>
+      </div>
+    </Container>
+  )}
 </section>
 
 <style is:global>
@@ -54,7 +71,7 @@ const {
     by a sliver (`--row-peek`) of the next one that fades out.
   */
   .content-row-section .content-row-outer {
-    --row-cards: 1;
+    --row-cards: var(--cols);
     --row-gap: 1rem;
     --row-peek: 2rem;
     --row-gutter: 1rem;
@@ -76,7 +93,6 @@ const {
 
   @media (min-width: 640px) {
     .content-row-section .content-row-outer {
-      --row-cards: 2;
       --row-gap: 1.25rem;
       --row-peek: 4rem;
       --row-gutter: 1.5rem;
@@ -85,7 +101,6 @@ const {
 
   @media (min-width: 1024px) {
     .content-row-section .content-row-outer {
-      --row-cards: 3;
       --row-peek: 5.5rem;
       --row-gutter: 2rem;
     }
@@ -93,6 +108,18 @@ const {
 
   .content-row-section .content-row-track {
     gap: var(--row-gap);
+  }
+
+  .content-row-section .content-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  @media (min-width: 640px) {
+    .content-row-section .content-grid {
+      gap: 1.25rem;
+    }
   }
 
   .content-row-section .content-row-card {

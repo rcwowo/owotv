@@ -1,6 +1,8 @@
 ---
-import { SITE } from '@/consts'
+import { getSite } from '@/lib/site'
 import { Icon } from 'astro-icon/components'
+
+const site = await getSite(Astro.locals)
 ---
 
 <div class="site-search" id="site-search">
@@ -8,7 +10,7 @@ import { Icon } from 'astro-icon/components'
     type="button"
     class="search-trigger grid size-9 place-items-center rounded-lg border border-border/60 bg-secondary/40 text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground sm:hidden"
     data-search-trigger
-    aria-label={`Search ${SITE.TITLE}`}
+    aria-label={`Search ${site.name}`}
   >
     <Icon name="lucide:search" class="size-4" />
   </button>
@@ -30,13 +32,13 @@ import { Icon } from 'astro-icon/components'
         name="q"
         id="site-search-input"
         class="search-input"
-        placeholder={`Search ${SITE.TITLE}...`}
+        placeholder={`Search ${site.name}...`}
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
         enterkeyhint="search"
         role="combobox"
-        aria-label={`Search ${SITE.TITLE}`}
+        aria-label={`Search ${site.name}`}
         aria-expanded="false"
         aria-controls="site-search-listbox"
         aria-autocomplete="list"

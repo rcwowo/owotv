@@ -9,6 +9,8 @@
   Non-shadcn tokens:
     --brand       Highlight color for links, active states and search matches.
     --additive    Positive / success color.
+    --info, --notice, --danger
+                  Colors for home page text panels styled as callouts.
     --font-display  Heading font.
 */
 
@@ -52,6 +54,9 @@
   --brand-foreground: oklch(0.985 0.004 91.5);
   --additive: oklch(0.55 0.13 158.3);
   --additive-foreground: oklch(0.985 0 0);
+  --info: oklch(0.55 0.15 250);
+  --notice: oklch(0.62 0.15 65);
+  --danger: oklch(0.577 0.245 27.3);
 
   --chart-1: oklch(0.58 0.21 352.2);
   --chart-2: oklch(0.55 0.13 158.3);
@@ -95,6 +100,9 @@
   --brand-foreground: oklch(0.964 0.003 91.4);
   --additive: oklch(0.626 0.129 158.3);
   --additive-foreground: oklch(0.204 0 0);
+  --info: oklch(0.72 0.13 250);
+  --notice: oklch(0.8 0.15 80);
+  --danger: oklch(0.7 0.19 22);
 
   --chart-1: oklch(0.686 0.19 352.2);
   --chart-2: oklch(0.626 0.129 158.3);

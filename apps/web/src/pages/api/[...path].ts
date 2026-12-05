@@ -3,6 +3,7 @@ import {
   chatCacheTag,
   CONTENT_CACHE_TAG,
   EMOTES_CACHE_TAG,
+  SITE_ASSETS_CACHE_TAG,
 } from '@/lib/cache'
 import app, { PURGE_HEADER } from '@/server/api'
 import type { APIRoute } from 'astro'
@@ -25,7 +26,7 @@ export const ALL: APIRoute = async ({ request, locals, cache, url }) => {
 
   if (request.method !== 'GET' || response.status !== 200) return response
 
-  const [, , kind, vodSlug] = url.pathname.split('/')
+  const [, , kind, vodSlug, siteFile] = url.pathname.split('/')
   if (kind === 'chat' && vodSlug) {
     cache.set({
       maxAge: 300,
@@ -34,6 +35,9 @@ export const ALL: APIRoute = async ({ request, locals, cache, url }) => {
     })
   } else if (kind === 'emotes') {
     cache.set({ maxAge: 31536000, tags: [EMOTES_CACHE_TAG] })
+  } else if (kind === 'site' && vodSlug === 'assets' && siteFile) {
+    // Named by their hash, so they never change.
+    cache.set({ maxAge: 31536000, tags: [SITE_ASSETS_CACHE_TAG] })
   } else if (kind === 'docs' || kind === 'openapi.json') {
     cache.set({ maxAge: 300, swr: 86400, tags: [CONTENT_CACHE_TAG] })
   }

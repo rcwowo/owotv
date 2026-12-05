@@ -7,8 +7,19 @@ import MobileMenu from '@/components/ui/mobile-menu'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 import { BROWSE_LINKS } from '@/consts'
 import { isMultiChannel } from '@/lib/channels'
+import { getSite } from '@/lib/site'
+import { sha256Hex } from '@owotv/core'
 import { Icon } from 'astro-icon/components'
 
+const site = await getSite(Astro.locals)
+/**
+ * The header is kept across page navigations. Its name changes with the
+ * branding, so a tab left open picks up a new name or logo.
+ */
+const brand = (await sha256Hex(JSON.stringify([site.name, site.logo]))).slice(
+  0,
+  16,
+)
 const links = (await isMultiChannel())
   ? [{ href: '/channels', label: 'Channels' }]
   : []
@@ -16,7 +27,7 @@ const links = (await isMultiChannel())
 
 <header
   class="site-header top-0 z-50 w-full border-b border-border/40 bg-background/90 backdrop-blur-[3px] transition-colors duration-300"
-  transition:persist="site-header"
+  transition:persist={`site-header-${brand}`}
   transition:animate="none"
 >
   <Container>

@@ -1,12 +1,13 @@
 ---
 import Link from '@/components/Link.astro'
 import { buttonVariants } from '@/components/ui/button'
-import { SITE } from '@/consts'
 import Layout from '@/layouts/Layout.astro'
+import { getSite } from '@/lib/site'
 import { cn } from '@/lib/utils'
+const site = await getSite(Astro.locals)
 ---
 
-<Layout title="404" description={SITE.DESCRIPTION}>
+<Layout title="404" description={site.description}>
   <section class="flex flex-col h-screen items-center justify-center text-center gap-6">
     <span
       role="img"
