@@ -13,20 +13,21 @@ import { useState } from 'react'
 import { downloadChat, loadChat } from '../../chat-source'
 import { errorMessage } from '../../output'
 import {
-  Confirm,
+  ConfirmPopup,
   ErrorText,
-  Form,
+  FieldPopup,
   Frame,
   Loading,
   SelectList,
   TaskView,
   Text,
   useBodyHeight,
+  type FormField,
   type ListItem,
 } from '../components'
 import { useApp, useClient, useKeys } from '../context'
-import { ChannelPicker } from './channels'
-import { useAsync, useTask } from '../hooks'
+import { ChannelPickerPopup } from './channels'
+import { useAsync, useTask, useToast } from '../hooks'
 
 export const formatDuration = (s: number) =>
   [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60]
@@ -35,8 +36,8 @@ export const formatDuration = (s: number) =>
 
 type EditKey = 'title' | 'streamDate' | 'youtube' | 'duration'
 
-const editFields: Record<EditKey, { label: string; placeholder?: string }> = {
-  title: { label: 'Title' },
+const editFields: Record<EditKey, Omit<FormField, 'key'>> = {
+  title: { label: 'Title', wrap: true },
   streamDate: { label: 'Date', placeholder: 'YYYY-MM-DD' },
   youtube: { label: 'YouTube', placeholder: 'https://youtu.be/…' },
   duration: { label: 'Length', placeholder: 'H:MM:SS' },
@@ -83,6 +84,7 @@ export function Vod({ slug }: { slug: string }) {
   const vod = useAsync(() => client.getVod(slug), [client, slug, revision])
   const [mode, setMode] = useState<Mode>({ name: 'menu' })
   const task = useTask()
+  const toast = useToast()
 
   useKeys(
     (_, key) => {
@@ -223,6 +225,7 @@ export function Vod({ slug }: { slug: string }) {
       await client.updateVod(slug, editPatch(key, value))
       changed()
       setMode({ name: 'menu' })
+      toast.show('Saved')
     } catch (err) {
       setMode({ name: 'edit', key, value, error: errorMessage(err) })
     }
@@ -245,24 +248,91 @@ export function Vod({ slug }: { slug: string }) {
   }
 
   const site = config.url?.replace(/\/+$/, '')
+  const isOverlay =
+    mode.name === 'edit' ||
+    mode.name === 'chatFile' ||
+    mode.name === 'move' ||
+    mode.name === 'confirm'
+
+  const overlay =
+    mode.name === 'edit' ? (
+      <FieldPopup
+        title={`Edit ${editFields[mode.key].label.toLowerCase()}`}
+        field={{ key: 'value', ...editFields[mode.key] }}
+        value={mode.value}
+        onChange={(value) => setMode({ ...mode, value })}
+        busy={mode.busy}
+        error={mode.error}
+        onSubmit={() => void saveEdit(mode.key, mode.value)}
+        onCancel={() => setMode({ name: 'menu' })}
+      />
+    ) : mode.name === 'chatFile' ? (
+      <FieldPopup
+        title="Upload chat"
+        field={{
+          key: 'path',
+          label: 'Chat file',
+          placeholder: '/path/to/chat.json',
+        }}
+        value={mode.path}
+        onChange={(path) => setMode({ name: 'chatFile', path })}
+        onSubmit={() =>
+          replaceChat(() =>
+            loadChat({
+              file: mode.path
+                .trim()
+                .replace(/^~(?=\/)/, process.env.HOME ?? '~'),
+            }),
+          )
+        }
+        onCancel={() => setMode({ name: 'menu' })}
+      />
+    ) : mode.name === 'move' ? (
+      <ChannelPickerPopup
+        current={v.channel}
+        busy={mode.busy}
+        error={mode.error}
+        onCancel={() => setMode({ name: 'menu' })}
+        onPick={(channel) => {
+          setMode({ name: 'move', busy: true })
+          client.updateVod(slug, { channel }).then(
+            () => {
+              changed()
+              setMode({ name: 'menu' })
+              toast.show('Moved')
+            },
+            (err) => setMode({ name: 'move', error: errorMessage(err) }),
+          )
+        }}
+      />
+    ) : mode.name === 'confirm' ? (
+      <ConfirmPopup
+        title={mode.action === 'deleteVod' ? 'Delete VOD' : 'Remove chat'}
+        confirmLabel={mode.action === 'deleteVod' ? 'delete' : 'remove'}
+        destructive
+        message={
+          mode.action === 'deleteVod'
+            ? 'Delete this VOD and its chat? This can’t be undone.'
+            : 'Remove this VOD’s chat?'
+        }
+        onYes={() => void confirm(mode.action)}
+        onNo={() => setMode({ name: 'menu' })}
+      />
+    ) : null
 
   return (
     <Frame
       title={v.title}
+      overlay={overlay}
+      status={toast.message}
       hints={
-        mode.name === 'menu'
-          ? writable
+        mode.name === 'task'
+          ? task.status === 'running'
+            ? 'esc cancel'
+            : 'enter continue'
+          : writable
             ? '↑↓ move · enter select · esc back'
             : 'esc back'
-          : mode.name === 'task'
-            ? task.status === 'running'
-              ? 'esc cancel download'
-              : 'enter continue'
-            : mode.name === 'move'
-              ? '↑↓ move · enter pick · esc cancel'
-              : mode.name === 'confirm'
-                ? ''
-                : 'enter save · esc cancel'
       }
     >
       <box marginBottom={1}>
@@ -293,83 +363,16 @@ export function Vod({ slug }: { slug: string }) {
         </box>
       </box>
 
-      {mode.name === 'menu' && writable ? (
-        <SelectList items={actions} height={height} onSelect={onAction} />
+      {(mode.name === 'menu' || isOverlay) && writable ? (
+        <SelectList
+          items={actions}
+          height={height}
+          isActive={mode.name === 'menu'}
+          onSelect={onAction}
+        />
       ) : null}
-      {mode.name === 'menu' && !writable ? (
+      {(mode.name === 'menu' || isOverlay) && !writable ? (
         <Text dim>This token can’t edit this VOD.</Text>
-      ) : null}
-
-      {mode.name === 'edit' ? (
-        <box>
-          <Form
-            fields={[{ key: 'value', ...editFields[mode.key] }]}
-            values={{ value: mode.value }}
-            onChange={({ value }) => setMode({ ...mode, value: value ?? '' })}
-            isActive={!mode.busy}
-            onSubmit={() => void saveEdit(mode.key, mode.value)}
-            onCancel={() => setMode({ name: 'menu' })}
-          />
-          {mode.busy ? <Loading label="Saving" /> : null}
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </box>
-      ) : null}
-
-      {mode.name === 'chatFile' ? (
-        <Form
-          fields={[
-            {
-              key: 'path',
-              label: 'Chat file',
-              placeholder: '/path/to/chat.json',
-            },
-          ]}
-          values={{ path: mode.path }}
-          onChange={({ path }) =>
-            setMode({ name: 'chatFile', path: path ?? '' })
-          }
-          onSubmit={() =>
-            replaceChat(() =>
-              loadChat({
-                file: mode.path
-                  .trim()
-                  .replace(/^~(?=\/)/, process.env.HOME ?? '~'),
-              }),
-            )
-          }
-          onCancel={() => setMode({ name: 'menu' })}
-        />
-      ) : null}
-
-      {mode.name === 'move' ? (
-        <ChannelPicker
-          current={v.channel}
-          busy={mode.busy}
-          error={mode.error}
-          onCancel={() => setMode({ name: 'menu' })}
-          onPick={(channel) => {
-            setMode({ name: 'move', busy: true })
-            client.updateVod(slug, { channel }).then(
-              () => {
-                changed()
-                setMode({ name: 'menu' })
-              },
-              (err) => setMode({ name: 'move', error: errorMessage(err) }),
-            )
-          }}
-        />
-      ) : null}
-
-      {mode.name === 'confirm' ? (
-        <Confirm
-          message={
-            mode.action === 'deleteVod'
-              ? 'Delete this VOD and its chat? This can’t be undone.'
-              : 'Remove this VOD’s chat?'
-          }
-          onYes={() => void confirm(mode.action)}
-          onNo={() => setMode({ name: 'menu' })}
-        />
       ) : null}
 
       {mode.name === 'task' ? <TaskView task={task} /> : null}

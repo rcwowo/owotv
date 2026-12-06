@@ -1,27 +1,33 @@
 import { fetchYouTubeVideo, parseDuration } from '@owotv/core'
 import type {
   ApiShow,
+  ApiShowSummary,
   UpdateEpisodeInput,
   UpdateShowInput,
 } from '@owotv/shared'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { formatLength, youtubeIdFrom } from '../../commands/show'
 import { errorMessage } from '../../output'
 import {
-  Confirm,
+  ConfirmPopup,
   ErrorText,
+  FieldPopup,
+  FilterBar,
   Form,
+  formHints,
   Frame,
   Loading,
+  Popup,
   SelectList,
   Text,
   useBodyHeight,
+  useListFilter,
   type FormField,
   type ListItem,
 } from '../components'
 import { useApp, useClient, useKeys } from '../context'
-import { useAsync } from '../hooks'
-import { ChannelPicker } from './channels'
+import { useAsync, useToast } from '../hooks'
+import { ChannelPickerPopup } from './channels'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -34,45 +40,51 @@ function Row({ label, value }: { label: string; value: string }) {
   )
 }
 
-/** A one-field form with saving and error states. */
-function FieldEditor({
+/** A one-field popup form with saving and error states. */
+function FieldEditorPopup({
+  title,
   field,
   initial,
-  note,
+  tip,
   onSave,
   onDone,
+  onSaved,
 }: {
+  title: string
   field: FormField
   initial: string
-  note?: string
+  tip?: string
   onSave: (value: string) => Promise<unknown>
   onDone: () => void
+  onSaved?: () => void
 }) {
   const [value, setValue] = useState(initial)
   const [state, setState] = useState<{ busy?: boolean; error?: string }>({})
   return (
-    <box>
-      {note ? <Text dim>{note}</Text> : null}
-      <Form
-        fields={[{ ...field, key: 'value' }]}
-        values={{ value }}
-        isActive={!state.busy}
-        onChange={(v) => setValue(v.value ?? '')}
-        onSubmit={() => {
-          setState({ busy: true })
-          onSave(value).then(onDone, (err) =>
-            setState({ error: errorMessage(err) }),
-          )
-        }}
-        onCancel={onDone}
-      />
-      {state.busy ? <Loading label="Saving" /> : null}
-      {state.error ? <ErrorText>{state.error}</ErrorText> : null}
-    </box>
+    <FieldPopup
+      title={title}
+      field={field}
+      value={value}
+      onChange={setValue}
+      tip={tip}
+      busy={state.busy}
+      error={state.error}
+      onSubmit={() => {
+        setState({ busy: true })
+        onSave(value).then(
+          () => {
+            onDone()
+            onSaved?.()
+          },
+          (err) => setState({ error: errorMessage(err) }),
+        )
+      }}
+      onCancel={onDone}
+    />
   )
 }
 
-const REORDER_HINT = '[ ] reorder'
+const REORDER_HINT = 'K/J reorder'
 
 // Show list
 
@@ -86,6 +98,22 @@ type ShowsMode =
       busy?: boolean
       error?: string
     }
+  | { name: 'delete'; show: ApiShowSummary; busy?: boolean; error?: string }
+
+const NEW_SHOW_FIELDS: FormField[] = [
+  { key: 'name', label: 'Name' },
+  {
+    key: 'slug',
+    label: 'Slug',
+    placeholder: 'optional, made from the name',
+  },
+  {
+    key: 'description',
+    label: 'Description',
+    placeholder: 'optional',
+    wrap: true,
+  },
+]
 
 export function Shows() {
   const client = useClient()
@@ -93,15 +121,19 @@ export function Shows() {
   const shows = useAsync(() => client.listShows(), [client, revision])
   const channels = useAsync(() => client.listChannels(), [client])
   const [mode, setMode] = useState<ShowsMode>({ name: 'list' })
-  const height = useBodyHeight(2)
+  const [cursor, setCursor] = useState(0)
+  const [formFocus, setFormFocus] = useState(0)
+  const filter = useListFilter(mode.name === 'list')
+  const toast = useToast()
+  const height = useBodyHeight(filter.filtering || filter.filter ? 3 : 1)
 
   useKeys(
     (input, key) => {
-      if (key.escape) pop()
+      if (key.escape && !filter.filter) pop()
       else if (input === 'r') shows.reload()
       else if (input === 'n' && canWrite()) startAdd()
     },
-    { isActive: mode.name === 'list' },
+    { isActive: mode.name === 'list' && !filter.filtering },
   )
   useKeys(
     (_, key) => {
@@ -114,6 +146,7 @@ export function Shows() {
     const only =
       me?.channel ??
       (channels.data?.length === 1 ? channels.data[0]!.slug : undefined)
+    setFormFocus(0)
     if (only) setMode({ name: 'add', channel: only, values: {} })
     else setMode({ name: 'pickChannel' })
   }
@@ -139,87 +172,127 @@ export function Shows() {
   }
 
   const multiChannel = (channels.data?.length ?? 0) > 1
-  const items: ListItem<string>[] = [
-    ...(shows.data ?? []).map((s) => ({
-      key: s.slug,
-      label: s.name,
-      detail: [
-        multiChannel && s.channel,
-        plural(s.seasonCount, 'season'),
-        plural(s.episodeCount, 'episode'),
-      ]
-        .filter(Boolean)
-        .join(' · '),
-      value: s.slug,
-    })),
-  ]
+  const items = useMemo<ListItem<ApiShowSummary>[]>(() => {
+    const q = filter.filter.trim().toLowerCase()
+    return (shows.data ?? [])
+      .filter(
+        (s) =>
+          !q ||
+          [s.name, s.slug, s.channel].some((v) => v.toLowerCase().includes(q)),
+      )
+      .map((s) => ({
+        key: s.slug,
+        label: s.name,
+        detail: [
+          multiChannel && s.channel,
+          plural(s.seasonCount, 'season'),
+          plural(s.episodeCount, 'episode'),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        value: s,
+      }))
+  }, [shows.data, filter.filter, multiChannel])
+
+  const highlighted = items[cursor]?.value
+  const canDeleteSelected = Boolean(highlighted && canWrite(highlighted.channel))
+
+  const overlay =
+    mode.name === 'pickChannel' ? (
+      <Popup title="Choose channel" width={56} hints="esc cancel">
+        <SelectList
+          items={(channels.data ?? []).map((c) => ({
+            key: c.slug,
+            label: c.displayName,
+            detail: c.slug,
+            value: c.slug,
+          }))}
+          height={Math.min(10, height)}
+          onSelect={({ value }) => {
+            setFormFocus(0)
+            setMode({ name: 'add', channel: value, values: {} })
+          }}
+        />
+      </Popup>
+    ) : mode.name === 'delete' ? (
+      <ConfirmPopup
+        title="Delete show"
+        confirmLabel="delete"
+        destructive
+        busy={mode.busy}
+        busyLabel="Deleting"
+        error={mode.error}
+        message={`Delete “${mode.show.name}” with ${plural(mode.show.seasonCount, 'season')} and ${plural(mode.show.episodeCount, 'episode')}?`}
+        onYes={() => {
+          setMode({ ...mode, busy: true, error: undefined })
+          client.deleteShow(mode.show.slug).then(
+            () => {
+              setMode({ name: 'list' })
+              changed()
+              toast.show('Deleted')
+            },
+            (err) =>
+              setMode({ name: 'delete', show: mode.show, error: errorMessage(err) }),
+          )
+        }}
+        onNo={() => setMode({ name: 'list' })}
+      />
+    ) : null
 
   return (
     <Frame
+      overlay={overlay}
+      status={toast.message}
       hints={
-        mode.name === 'list'
-          ? `↑↓ move · enter open · esc back${canWrite() ? ' · n new show' : ''} · r reload`
-          : mode.name === 'pickChannel'
-            ? '↑↓ move · enter pick · esc cancel'
-            : '↑↓/tab move · enter next/save · esc cancel'
+        mode.name === 'add'
+          ? formHints(NEW_SHOW_FIELDS, formFocus)
+          : filter.filtering
+            ? 'type to filter · enter done · esc clear'
+            : `↑↓ move · enter open · esc back · / filter${canWrite() ? ' · n new show' : ''}${canDeleteSelected ? ' · d delete' : ''} · r reload`
       }
     >
+      {mode.name !== 'add' ? (
+        <FilterBar
+          value={filter.filter}
+          onChange={filter.setFilter}
+          active={filter.filtering}
+          onDone={filter.done}
+        />
+      ) : null}
       {shows.error ? <ErrorText>{shows.error}</ErrorText> : null}
       {shows.loading && !shows.data ? <Loading /> : null}
 
-      {mode.name === 'list' && shows.data ? (
+      {mode.name !== 'add' && shows.data ? (
         <SelectList
+          key={filter.filter}
           items={items}
           height={height}
-          empty="No shows yet."
-          onSelect={({ value }) => push({ name: 'show', slug: value })}
-        />
-      ) : null}
-
-      {mode.name === 'pickChannel' ? (
-        <box>
-          <Text>Which channel is the show for?</Text>
-          <SelectList
-            items={(channels.data ?? []).map((c) => ({
-              key: c.slug,
-              label: c.displayName,
-              detail: c.slug,
-              value: c.slug,
-            }))}
-            height={height - 1}
-            onSelect={({ value }) =>
-              setMode({ name: 'add', channel: value, values: {} })
+          isActive={mode.name === 'list' && !filter.filtering}
+          onHighlight={setCursor}
+          empty={filter.filter ? 'No matches.' : 'No shows yet.'}
+          onSelect={({ value }) => push({ name: 'show', slug: value.slug })}
+          onKey={(input, { value }) => {
+            if (input === 'd' && canWrite(value.channel)) {
+              setMode({ name: 'delete', show: value })
             }
-          />
-        </box>
+          }}
+        />
       ) : null}
 
       {mode.name === 'add' ? (
         <box>
           <Text dim>New show on {mode.channel}</Text>
-          <Form
-            fields={[
-              { key: 'name', label: 'Name' },
-              {
-                key: 'slug',
-                label: 'Slug',
-                placeholder: 'optional, made from the name',
-              },
-              {
-                key: 'description',
-                label: 'Description',
-                placeholder: 'optional',
-              },
-            ]}
-            values={mode.values}
-            isActive={!mode.busy}
-            onChange={(values) => setMode({ ...mode, values })}
-            onSubmit={() => add(mode.channel, mode.values)}
-            onCancel={() => setMode({ name: 'list' })}
-          />
-          <Text dim>
-            Add a cover and logo after creating it, from the show’s menu.
-          </Text>
+          <box marginTop={1}>
+            <Form
+              fields={NEW_SHOW_FIELDS}
+              values={mode.values}
+              isActive={!mode.busy}
+              onChange={(values) => setMode({ ...mode, values })}
+              onFocusChange={setFormFocus}
+              onSubmit={() => add(mode.channel, mode.values)}
+              onCancel={() => setMode({ name: 'list' })}
+            />
+          </box>
           {mode.busy ? <Loading label="Creating" /> : null}
           {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
         </box>
@@ -235,7 +308,7 @@ type ShowField = 'name' | 'slug' | 'description' | 'coverUrl' | 'logoUrl'
 const showFields: Record<ShowField, FormField> = {
   name: { key: 'name', label: 'Name' },
   slug: { key: 'slug', label: 'Slug' },
-  description: { key: 'description', label: 'Description' },
+  description: { key: 'description', label: 'Description', wrap: true },
   coverUrl: {
     key: 'coverUrl',
     label: 'Cover',
@@ -251,6 +324,7 @@ const showFields: Record<ShowField, FormField> = {
 type ShowAction =
   | { type: 'season'; slug: string; index: number }
   | { type: 'addSeason' }
+  | { type: 'sep' }
   | { type: 'field'; key: ShowField }
   | { type: 'move' }
   | { type: 'delete' }
@@ -268,16 +342,40 @@ export function Show({ slug }: { slug: string }) {
     useApp()
   const show = useAsync(() => client.getShow(slug), [client, slug, revision])
   const [mode, setMode] = useState<ShowMode>({ name: 'menu' })
+  const [cursor, setCursor] = useState(0)
+  const [listKey, setListKey] = useState(0)
+  const toast = useToast()
   const height = useBodyHeight(6)
 
+  const s = show.data
+  const writable = s ? canWrite(s.channel) : false
+
+  const moveSeason = (index: number, by: number) => {
+    if (!s || !writable) return
+    const season = s.seasons[index]
+    const to = index + by
+    if (!season || to < 0 || to >= s.seasons.length) return
+    client.updateSeason(s.slug, season.slug, { position: to }).then(
+      () => {
+        setCursor(to)
+        setListKey((k) => k + 1)
+        changed()
+        toast.show('Saved')
+      },
+      (err) => setMode({ name: 'menu', error: errorMessage(err) }),
+    )
+  }
+
   useKeys(
-    (_, key) => {
+    (input, key) => {
       if (key.escape) pop()
+      else if (input === 'a' && writable) setMode({ name: 'addSeason' })
+      else if (key.shift && key.upArrow) moveSeason(cursor, -1)
+      else if (key.shift && key.downArrow) moveSeason(cursor, 1)
     },
     { isActive: mode.name === 'menu' },
   )
 
-  const s = show.data
   if (!s) {
     return (
       <Frame title={slug} hints="esc back">
@@ -286,7 +384,6 @@ export function Show({ slug }: { slug: string }) {
     )
   }
 
-  const writable = canWrite(s.channel)
   const save = async (input: UpdateShowInput) => {
     const updated = await client.updateShow(slug, input)
     changed()
@@ -307,6 +404,12 @@ export function Show({ slug }: { slug: string }) {
             key: 'addSeason',
             label: '+ Add a season',
             value: { type: 'addSeason' },
+          },
+          {
+            key: 'sep:show',
+            label: 'Show',
+            value: { type: 'sep' },
+            separator: true,
           },
           ...(Object.keys(showFields) as ShowField[]).map((key) => ({
             key,
@@ -340,34 +443,90 @@ export function Show({ slug }: { slug: string }) {
     } else if (a.type === 'addSeason') setMode({ name: 'addSeason' })
     else if (a.type === 'field') setMode({ name: 'field', key: a.key })
     else if (a.type === 'move') setMode({ name: 'move' })
-    else setMode({ name: 'delete' })
+    else if (a.type === 'delete') setMode({ name: 'delete' })
   }
 
   const reorder = (input: string, { value: a }: ListItem<ShowAction>) => {
     if (a.type !== 'season' || !writable) return
-    const to = input === '[' ? a.index - 1 : input === ']' ? a.index + 1 : -1
-    if (to < 0 || to >= s.seasons.length) return
-    client
-      .updateSeason(s.slug, a.slug, { position: to })
-      .then(changed, (err) =>
-        setMode({ name: 'menu', error: errorMessage(err) }),
-      )
+    if (input === 'K' || input === '[') moveSeason(a.index, -1)
+    else if (input === 'J' || input === ']') moveSeason(a.index, 1)
   }
 
   const site = config.url?.replace(/\/+$/, '')
 
+  const overlay =
+    mode.name === 'field' ? (
+      <FieldEditorPopup
+        title={`Edit ${showFields[mode.key].label.toLowerCase()}`}
+        field={showFields[mode.key]}
+        initial={s[mode.key] ?? ''}
+        tip={
+          mode.key === 'slug'
+            ? 'Changing the slug changes the show’s page URL.'
+            : undefined
+        }
+        onSave={(value) => {
+          const v = value.trim()
+          const nullable = mode.key === 'coverUrl' || mode.key === 'logoUrl'
+          return save({ [mode.key]: nullable && !v ? null : v })
+        }}
+        onDone={() => setMode({ name: 'menu' })}
+        onSaved={() => toast.show('Saved')}
+      />
+    ) : mode.name === 'addSeason' ? (
+      <FieldEditorPopup
+        title="Add season"
+        field={{ key: 'title', label: 'Title', placeholder: 'Season 1' }}
+        initial={`Season ${s.seasons.length + 1}`}
+        onSave={async (title) => {
+          await client.createSeason(s.slug, { title: title.trim() })
+          changed()
+        }}
+        onDone={() => setMode({ name: 'menu' })}
+        onSaved={() => toast.show('Added')}
+      />
+    ) : mode.name === 'move' ? (
+      <ChannelPickerPopup
+        current={s.channel}
+        busy={mode.busy}
+        error={mode.error}
+        onCancel={() => setMode({ name: 'menu' })}
+        onPick={(channel) => {
+          setMode({ name: 'move', busy: true })
+          save({ channel }).then(
+            () => {
+              setMode({ name: 'menu' })
+              toast.show('Moved')
+            },
+            (err) => setMode({ name: 'move', error: errorMessage(err) }),
+          )
+        }}
+      />
+    ) : mode.name === 'delete' ? (
+      <ConfirmPopup
+        title="Delete show"
+        confirmLabel="delete"
+        destructive
+        message={`Delete “${s.name}” with ${plural(s.seasonCount, 'season')} and ${plural(s.episodeCount, 'episode')}?`}
+        onYes={() =>
+          client.deleteShow(s.slug).then(
+            () => {
+              changed()
+              pop()
+            },
+            (err) => setMode({ name: 'menu', error: errorMessage(err) }),
+          )
+        }
+        onNo={() => setMode({ name: 'menu' })}
+      />
+    ) : null
+
   return (
     <Frame
       title={s.name}
-      hints={
-        mode.name === 'menu'
-          ? `↑↓ move · enter select${writable && s.seasons.length > 1 ? ` · ${REORDER_HINT} seasons` : ''} · esc back`
-          : mode.name === 'move'
-            ? '↑↓ move · enter pick · esc cancel'
-            : mode.name === 'delete'
-              ? ''
-              : 'enter save · esc cancel'
-      }
+      overlay={overlay}
+      status={toast.message}
+      hints={`↑↓ move · enter select · esc back${writable ? ' · a add' : ''}${writable && s.seasons.length > 1 ? ` · ${REORDER_HINT}` : ''}`}
     >
       <box marginBottom={1}>
         <Text dim>
@@ -384,79 +543,19 @@ export function Show({ slug }: { slug: string }) {
         <Row label="Logo" value={s.logoUrl ?? 'none'} />
       </box>
 
-      {mode.name === 'menu' ? (
-        <>
-          <SelectList
-            items={items}
-            height={height}
-            empty="No seasons yet."
-            onSelect={onAction}
-            onKey={reorder}
-          />
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </>
-      ) : null}
-
-      {mode.name === 'field' ? (
-        <FieldEditor
-          field={showFields[mode.key]}
-          initial={s[mode.key] ?? ''}
-          note={
-            mode.key === 'slug'
-              ? 'Changing the slug changes the show’s page URL.'
-              : undefined
-          }
-          onSave={(value) => {
-            const v = value.trim()
-            const nullable = mode.key === 'coverUrl' || mode.key === 'logoUrl'
-            return save({ [mode.key]: nullable && !v ? null : v })
-          }}
-          onDone={() => setMode({ name: 'menu' })}
-        />
-      ) : null}
-
-      {mode.name === 'addSeason' ? (
-        <FieldEditor
-          field={{ key: 'title', label: 'Title', placeholder: 'Season 1' }}
-          initial={`Season ${s.seasons.length + 1}`}
-          onSave={async (title) => {
-            await client.createSeason(s.slug, { title: title.trim() })
-            changed()
-          }}
-          onDone={() => setMode({ name: 'menu' })}
-        />
-      ) : null}
-
-      {mode.name === 'move' ? (
-        <ChannelPicker
-          current={s.channel}
-          busy={mode.busy}
-          error={mode.error}
-          onCancel={() => setMode({ name: 'menu' })}
-          onPick={(channel) => {
-            setMode({ name: 'move', busy: true })
-            save({ channel }).then(
-              () => setMode({ name: 'menu' }),
-              (err) => setMode({ name: 'move', error: errorMessage(err) }),
-            )
-          }}
-        />
-      ) : null}
-
-      {mode.name === 'delete' ? (
-        <Confirm
-          message={`Delete "${s.name}" with ${plural(s.seasonCount, 'season')} and ${plural(s.episodeCount, 'episode')}?`}
-          onYes={() =>
-            client.deleteShow(s.slug).then(
-              () => {
-                changed()
-                pop()
-              },
-              (err) => setMode({ name: 'menu', error: errorMessage(err) }),
-            )
-          }
-          onNo={() => setMode({ name: 'menu' })}
-        />
+      <SelectList
+        key={listKey}
+        items={items}
+        height={height}
+        initialIndex={cursor}
+        onHighlight={setCursor}
+        isActive={mode.name === 'menu'}
+        empty="No seasons yet."
+        onSelect={onAction}
+        onKey={reorder}
+      />
+      {mode.name === 'menu' && mode.error ? (
+        <ErrorText>{mode.error}</ErrorText>
       ) : null}
     </Frame>
   )
@@ -467,10 +566,17 @@ export function Show({ slug }: { slug: string }) {
 type SeasonAction =
   | { type: 'episode'; slug: string; index: number }
   | { type: 'add' }
+  | { type: 'sep' }
   | { type: 'rename' }
   | { type: 'delete' }
 
 type EpisodeDraft = Record<'title' | 'date' | 'length', string>
+
+const EPISODE_DETAIL_FIELDS: FormField[] = [
+  { key: 'title', label: 'Title', wrap: true },
+  { key: 'date', label: 'Aired', placeholder: 'YYYY-MM-DD' },
+  { key: 'length', label: 'Length', placeholder: 'H:MM:SS' },
+]
 
 type SeasonMode =
   | { name: 'menu'; error?: string }
@@ -490,17 +596,42 @@ export function Season({ show, season }: { show: string; season: string }) {
   const { push, pop, revision, changed, canWrite } = useApp()
   const data = useAsync(() => client.getShow(show), [client, show, revision])
   const [mode, setMode] = useState<SeasonMode>({ name: 'menu' })
+  const [cursor, setCursor] = useState(0)
+  const [listKey, setListKey] = useState(0)
+  const [formFocus, setFormFocus] = useState(0)
+  const toast = useToast()
   const height = useBodyHeight(4)
 
+  const s = data.data
+  const current = s?.seasons.find((x) => x.slug === season)
+  const writable = s ? canWrite(s.channel) : false
+
+  const moveEpisode = (index: number, by: number) => {
+    if (!current || !writable) return
+    const ep = current.episodes[index]
+    const to = index + by
+    if (!ep || to < 0 || to >= current.episodes.length) return
+    client.updateEpisode(ep.slug, { position: to }).then(
+      () => {
+        setCursor(to)
+        setListKey((k) => k + 1)
+        changed()
+        toast.show('Saved')
+      },
+      (err) => setMode({ name: 'menu', error: errorMessage(err) }),
+    )
+  }
+
   useKeys(
-    (_, key) => {
+    (input, key) => {
       if (key.escape) pop()
+      else if (input === 'a' && writable) setMode({ name: 'url', url: '' })
+      else if (key.shift && key.upArrow) moveEpisode(cursor, -1)
+      else if (key.shift && key.downArrow) moveEpisode(cursor, 1)
     },
     { isActive: mode.name === 'menu' },
   )
 
-  const s = data.data
-  const current = s?.seasons.find((x) => x.slug === season)
   if (!s || !current) {
     return (
       <Frame title={season} hints="esc back">
@@ -515,7 +646,6 @@ export function Season({ show, season }: { show: string; season: string }) {
     )
   }
 
-  const writable = canWrite(s.channel)
   const items: ListItem<SeasonAction>[] = [
     ...current.episodes.map((e, index) => ({
       key: e.slug,
@@ -526,6 +656,12 @@ export function Season({ show, season }: { show: string; season: string }) {
     ...(writable
       ? ([
           { key: 'add', label: '+ Add an episode', value: { type: 'add' } },
+          {
+            key: 'sep:season',
+            label: 'Season',
+            value: { type: 'sep' },
+            separator: true,
+          },
           {
             key: 'rename',
             label: 'Rename season',
@@ -552,7 +688,8 @@ export function Season({ show, season }: { show: string; season: string }) {
     }
     setMode({ name: 'url', url, busy: true })
     fetchYouTubeVideo(youtubeId).then(
-      (info) =>
+      (info) => {
+        setFormFocus(0)
         setMode({
           name: 'details',
           youtubeId,
@@ -561,15 +698,18 @@ export function Season({ show, season }: { show: string; season: string }) {
             date: info.publishDate ?? '',
             length: info.durationS ? formatLength(info.durationS) : '',
           },
-        }),
+        })
+      },
       // Lookup is a convenience; let the details be typed in instead.
-      () =>
+      () => {
+        setFormFocus(0)
         setMode({
           name: 'details',
           youtubeId,
           values: { title: '', date: '', length: '' },
           error: 'Couldn’t read the video from YouTube. Fill these in.',
-        }),
+        })
+      },
     )
   }
 
@@ -588,6 +728,7 @@ export function Season({ show, season }: { show: string; season: string }) {
         () => {
           changed()
           setMode({ name: 'menu' })
+          toast.show('Added')
         },
         (err) =>
           setMode({
@@ -601,27 +742,114 @@ export function Season({ show, season }: { show: string; season: string }) {
 
   const reorder = (input: string, { value: a }: ListItem<SeasonAction>) => {
     if (a.type !== 'episode' || !writable) return
-    const to = input === '[' ? a.index - 1 : input === ']' ? a.index + 1 : -1
-    if (to < 0 || to >= current.episodes.length) return
-    client
-      .updateEpisode(a.slug, { position: to })
-      .then(changed, (err) =>
-        setMode({ name: 'menu', error: errorMessage(err) }),
-      )
+    if (input === 'K' || input === '[') moveEpisode(a.index, -1)
+    else if (input === 'J' || input === ']') moveEpisode(a.index, 1)
   }
+
+  const overlay =
+    mode.name === 'url' ? (
+      <Popup
+        title="Add episode"
+        width={64}
+        hints={mode.busy ? undefined : 'enter look up · esc cancel'}
+      >
+        <Form
+          fields={[
+            {
+              key: 'url',
+              label: 'YouTube',
+              placeholder: 'https://youtu.be/…',
+            },
+          ]}
+          values={{ url: mode.url }}
+          isActive={!mode.busy}
+          onChange={({ url }) => setMode({ name: 'url', url: url ?? '' })}
+          onSubmit={() => lookUp(mode.url)}
+          onCancel={() => setMode({ name: 'menu' })}
+        />
+        {mode.busy ? (
+          <box marginTop={1}>
+            <Loading label="Looking up on YouTube" />
+          </box>
+        ) : null}
+        {mode.error ? (
+          <box marginTop={1}>
+            <ErrorText>{mode.error}</ErrorText>
+          </box>
+        ) : null}
+      </Popup>
+    ) : mode.name === 'details' ? (
+      <Popup
+        title="Add episode"
+        width={68}
+        hints={
+          mode.busy ? undefined : formHints(EPISODE_DETAIL_FIELDS, formFocus)
+        }
+      >
+        <Text dim>https://youtu.be/{mode.youtubeId}</Text>
+        <box marginTop={1}>
+          <Form
+            fields={EPISODE_DETAIL_FIELDS}
+            values={mode.values}
+            isActive={!mode.busy}
+            onChange={(v) =>
+              setMode({ ...mode, values: { ...mode.values, ...v } })
+            }
+            onFocusChange={setFormFocus}
+            onSubmit={() => addEpisode(mode.youtubeId, mode.values)}
+            onCancel={() => setMode({ name: 'menu' })}
+          />
+        </box>
+        {mode.busy ? (
+          <box marginTop={1}>
+            <Loading label="Adding" />
+          </box>
+        ) : null}
+        {mode.error ? (
+          <box marginTop={1}>
+            <ErrorText>{mode.error}</ErrorText>
+          </box>
+        ) : null}
+      </Popup>
+    ) : mode.name === 'rename' ? (
+      <FieldEditorPopup
+        title="Rename season"
+        field={{ key: 'title', label: 'Title' }}
+        initial={current.title}
+        onSave={async (title) => {
+          await client.updateSeason(s.slug, current.slug, {
+            title: title.trim(),
+          })
+          changed()
+        }}
+        onDone={() => setMode({ name: 'menu' })}
+        onSaved={() => toast.show('Saved')}
+      />
+    ) : mode.name === 'delete' ? (
+      <ConfirmPopup
+        title="Delete season"
+        confirmLabel="delete"
+        destructive
+        message={`Delete “${current.title}” and its ${plural(current.episodes.length, 'episode')}?`}
+        onYes={() =>
+          client.deleteSeason(s.slug, current.slug).then(
+            () => {
+              changed()
+              pop()
+            },
+            (err) => setMode({ name: 'menu', error: errorMessage(err) }),
+          )
+        }
+        onNo={() => setMode({ name: 'menu' })}
+      />
+    ) : null
 
   return (
     <Frame
       title={`${s.name} › ${current.title}`}
-      hints={
-        mode.name === 'menu'
-          ? `↑↓ move · enter select${writable && current.episodes.length > 1 ? ` · ${REORDER_HINT}` : ''} · esc back`
-          : mode.name === 'url'
-            ? 'enter look up · esc cancel'
-            : mode.name === 'delete'
-              ? ''
-              : '↑↓/tab move · enter next/save · esc cancel'
-      }
+      overlay={overlay}
+      status={toast.message}
+      hints={`↑↓ move · enter select · esc back${writable ? ' · a add' : ''}${writable && current.episodes.length > 1 ? ` · ${REORDER_HINT}` : ''}`}
     >
       <box marginBottom={1}>
         <Text dim>
@@ -629,95 +857,24 @@ export function Season({ show, season }: { show: string; season: string }) {
         </Text>
       </box>
 
-      {mode.name === 'menu' ? (
-        <>
-          <SelectList
-            items={items}
-            height={height}
-            empty="No episodes yet."
-            onSelect={({ value: a }) => {
-              if (a.type === 'episode') push({ name: 'episode', slug: a.slug })
-              else if (a.type === 'add') setMode({ name: 'url', url: '' })
-              else if (a.type === 'rename') setMode({ name: 'rename' })
-              else setMode({ name: 'delete' })
-            }}
-            onKey={reorder}
-          />
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </>
-      ) : null}
-
-      {mode.name === 'url' ? (
-        <box>
-          <Form
-            fields={[
-              {
-                key: 'url',
-                label: 'YouTube',
-                placeholder: 'https://youtu.be/…',
-              },
-            ]}
-            values={{ url: mode.url }}
-            isActive={!mode.busy}
-            onChange={({ url }) => setMode({ name: 'url', url: url ?? '' })}
-            onSubmit={() => lookUp(mode.url)}
-            onCancel={() => setMode({ name: 'menu' })}
-          />
-          {mode.busy ? <Loading label="Looking up on YouTube" /> : null}
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </box>
-      ) : null}
-
-      {mode.name === 'details' ? (
-        <box>
-          <Text dim>https://youtu.be/{mode.youtubeId}</Text>
-          <Form
-            fields={[
-              { key: 'title', label: 'Title' },
-              { key: 'date', label: 'Aired', placeholder: 'YYYY-MM-DD' },
-              { key: 'length', label: 'Length', placeholder: 'H:MM:SS' },
-            ]}
-            values={mode.values}
-            isActive={!mode.busy}
-            onChange={(v) =>
-              setMode({ ...mode, values: { ...mode.values, ...v } })
-            }
-            onSubmit={() => addEpisode(mode.youtubeId, mode.values)}
-            onCancel={() => setMode({ name: 'menu' })}
-          />
-          {mode.busy ? <Loading label="Adding" /> : null}
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </box>
-      ) : null}
-
-      {mode.name === 'rename' ? (
-        <FieldEditor
-          field={{ key: 'title', label: 'Title' }}
-          initial={current.title}
-          onSave={async (title) => {
-            await client.updateSeason(s.slug, current.slug, {
-              title: title.trim(),
-            })
-            changed()
-          }}
-          onDone={() => setMode({ name: 'menu' })}
-        />
-      ) : null}
-
-      {mode.name === 'delete' ? (
-        <Confirm
-          message={`Delete "${current.title}" and its ${plural(current.episodes.length, 'episode')}?`}
-          onYes={() =>
-            client.deleteSeason(s.slug, current.slug).then(
-              () => {
-                changed()
-                pop()
-              },
-              (err) => setMode({ name: 'menu', error: errorMessage(err) }),
-            )
-          }
-          onNo={() => setMode({ name: 'menu' })}
-        />
+      <SelectList
+        key={listKey}
+        items={items}
+        height={height}
+        initialIndex={cursor}
+        onHighlight={setCursor}
+        isActive={mode.name === 'menu'}
+        empty="No episodes yet."
+        onSelect={({ value: a }) => {
+          if (a.type === 'episode') push({ name: 'episode', slug: a.slug })
+          else if (a.type === 'add') setMode({ name: 'url', url: '' })
+          else if (a.type === 'rename') setMode({ name: 'rename' })
+          else if (a.type === 'delete') setMode({ name: 'delete' })
+        }}
+        onKey={reorder}
+      />
+      {mode.name === 'menu' && mode.error ? (
+        <ErrorText>{mode.error}</ErrorText>
       ) : null}
     </Frame>
   )
@@ -728,7 +885,7 @@ export function Season({ show, season }: { show: string; season: string }) {
 type EpisodeField = 'title' | 'airDate' | 'length' | 'youtube' | 'thumbnailUrl'
 
 const episodeFields: Record<EpisodeField, FormField> = {
-  title: { key: 'title', label: 'Title' },
+  title: { key: 'title', label: 'Title', wrap: true },
   airDate: { key: 'airDate', label: 'Aired', placeholder: 'YYYY-MM-DD' },
   length: { key: 'length', label: 'Length', placeholder: 'H:MM:SS' },
   youtube: {
@@ -752,7 +909,9 @@ function episodePatch(key: EpisodeField, value: string): UpdateEpisodeInput {
 }
 
 type EpisodeAction =
-  { type: 'field'; key: EpisodeField } | { type: 'season' } | { type: 'delete' }
+  | { type: 'field'; key: EpisodeField }
+  | { type: 'season' }
+  | { type: 'delete' }
 
 type EpisodeMode =
   | { name: 'menu'; error?: string }
@@ -769,6 +928,7 @@ export function Episode({ slug }: { slug: string }) {
     return { episode, show }
   }, [client, slug, revision])
   const [mode, setMode] = useState<EpisodeMode>({ name: 'menu' })
+  const toast = useToast()
   const height = useBodyHeight(8)
 
   useKeys(
@@ -827,20 +987,79 @@ export function Episode({ slug }: { slug: string }) {
 
   const site = config.url?.replace(/\/+$/, '')
 
+  const overlay =
+    mode.name === 'field' ? (
+      <FieldEditorPopup
+        title={`Edit ${episodeFields[mode.key].label.toLowerCase()}`}
+        field={episodeFields[mode.key]}
+        initial={initial(mode.key)}
+        onSave={async (value) => {
+          await client.updateEpisode(slug, episodePatch(mode.key, value))
+          changed()
+        }}
+        onDone={() => setMode({ name: 'menu' })}
+        onSaved={() => toast.show('Saved')}
+      />
+    ) : mode.name === 'season' ? (
+      <Popup
+        title="Move to season"
+        width={54}
+        hints={mode.busy ? undefined : 'esc cancel'}
+      >
+        <SelectList
+          items={show.seasons
+            .filter((x) => x.slug !== e.season)
+            .map((x) => ({ key: x.slug, label: x.title, value: x.slug }))}
+          height={Math.min(10, height)}
+          isActive={!mode.busy}
+          onSelect={({ value }) => {
+            setMode({ name: 'season', busy: true })
+            client.updateEpisode(slug, { season: value }).then(
+              () => {
+                changed()
+                setMode({ name: 'menu' })
+                toast.show('Moved')
+              },
+              (err) => setMode({ name: 'season', error: errorMessage(err) }),
+            )
+          }}
+        />
+        {mode.busy ? (
+          <box marginTop={1}>
+            <Loading label="Moving" />
+          </box>
+        ) : null}
+        {mode.error ? (
+          <box marginTop={1}>
+            <ErrorText>{mode.error}</ErrorText>
+          </box>
+        ) : null}
+      </Popup>
+    ) : mode.name === 'delete' ? (
+      <ConfirmPopup
+        title="Delete episode"
+        confirmLabel="delete"
+        destructive
+        message={`Delete episode “${e.title}”?`}
+        onYes={() =>
+          client.deleteEpisode(slug).then(
+            () => {
+              changed()
+              pop()
+            },
+            (err) => setMode({ name: 'menu', error: errorMessage(err) }),
+          )
+        }
+        onNo={() => setMode({ name: 'menu' })}
+      />
+    ) : null
+
   return (
     <Frame
       title={e.title}
-      hints={
-        mode.name === 'menu'
-          ? writable
-            ? '↑↓ move · enter select · esc back'
-            : 'esc back'
-          : mode.name === 'season'
-            ? '↑↓ move · enter pick · esc cancel'
-            : mode.name === 'delete'
-              ? ''
-              : 'enter save · esc cancel'
-      }
+      overlay={overlay}
+      status={toast.message}
+      hints={writable ? '↑↓ move · enter select · esc back' : 'esc back'}
     >
       <box marginBottom={1}>
         <Text dim>
@@ -857,10 +1076,11 @@ export function Episode({ slug }: { slug: string }) {
         </box>
       </box>
 
-      {mode.name === 'menu' && writable ? (
+      {writable ? (
         <SelectList
           items={actions}
           height={height}
+          isActive={mode.name === 'menu'}
           onSelect={({ value: a }) =>
             a.type === 'field'
               ? setMode({ name: 'field', key: a.key })
@@ -869,65 +1089,11 @@ export function Episode({ slug }: { slug: string }) {
                 : setMode({ name: 'delete' })
           }
         />
-      ) : null}
-      {mode.name === 'menu' && !writable ? (
+      ) : (
         <Text dim>This token can’t edit this show.</Text>
-      ) : null}
+      )}
       {mode.name === 'menu' && mode.error ? (
         <ErrorText>{mode.error}</ErrorText>
-      ) : null}
-
-      {mode.name === 'field' ? (
-        <FieldEditor
-          field={episodeFields[mode.key]}
-          initial={initial(mode.key)}
-          onSave={async (value) => {
-            await client.updateEpisode(slug, episodePatch(mode.key, value))
-            changed()
-          }}
-          onDone={() => setMode({ name: 'menu' })}
-        />
-      ) : null}
-
-      {mode.name === 'season' ? (
-        <box>
-          <Text>Move to which season?</Text>
-          <SelectList
-            items={show.seasons
-              .filter((x) => x.slug !== e.season)
-              .map((x) => ({ key: x.slug, label: x.title, value: x.slug }))}
-            height={height}
-            isActive={!mode.busy}
-            onSelect={({ value }) => {
-              setMode({ name: 'season', busy: true })
-              client.updateEpisode(slug, { season: value }).then(
-                () => {
-                  changed()
-                  setMode({ name: 'menu' })
-                },
-                (err) => setMode({ name: 'season', error: errorMessage(err) }),
-              )
-            }}
-          />
-          {mode.busy ? <Loading label="Moving" /> : null}
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </box>
-      ) : null}
-
-      {mode.name === 'delete' ? (
-        <Confirm
-          message={`Delete episode "${e.title}"?`}
-          onYes={() =>
-            client.deleteEpisode(slug).then(
-              () => {
-                changed()
-                pop()
-              },
-              (err) => setMode({ name: 'menu', error: errorMessage(err) }),
-            )
-          }
-          onNo={() => setMode({ name: 'menu' })}
-        />
       ) : null}
     </Frame>
   )

@@ -11,22 +11,197 @@ import {
   type ChannelLink,
   type UpdateChannelInput,
 } from '@owotv/shared'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { errorMessage } from '../../output'
 import {
-  Confirm,
+  ConfirmPopup,
   ErrorText,
+  FieldPopup,
+  FilterBar,
   Form,
   Frame,
   Loading,
+  Popup,
   SelectList,
   TaskView,
   Text,
   useBodyHeight,
+  useListFilter,
+  type FormField,
   type ListItem,
 } from '../components'
-import { useApp, useCaptureKeys, useClient, useKeys } from '../context'
-import { useAsync, useTask } from '../hooks'
+import { useApp, useClient, useKeys } from '../context'
+import { useAsync, useTask, useToast } from '../hooks'
+
+type DeleteChoice = 'delete' | 'move' | 'cancel'
+
+type DeleteStep =
+  | { name: 'idle' }
+  | { name: 'check'; channel: ApiChannel; error?: string }
+  | {
+      name: 'choice'
+      channel: ApiChannel
+      vodCount: number
+      showCount: number
+    }
+  | { name: 'move'; channel: ApiChannel }
+  | {
+      name: 'confirm'
+      channel: ApiChannel
+      vodCount: number
+      showCount: number
+    }
+  | { name: 'task'; channel: ApiChannel }
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** Shared channel deletion flow rendered as centered popups. */
+function useChannelDelete(onDeleted: () => void) {
+  const client = useClient()
+  const { changed } = useApp()
+  const task = useTask()
+  const [step, setStep] = useState<DeleteStep>({ name: 'idle' })
+
+  const active = step.name !== 'idle'
+  const close = () => {
+    task.reset()
+    setStep({ name: 'idle' })
+  }
+
+  useKeys(
+    (_, key) => {
+      if (key.escape) close()
+    },
+    { isActive: step.name === 'check' || step.name === 'choice' },
+  )
+  useKeys(
+    (_, key) => {
+      if (task.status === 'running') {
+        if (key.escape) task.cancel()
+      } else if (key.escape || key.return) {
+        const done = task.status === 'done'
+        close()
+        if (done) onDeleted()
+      }
+    },
+    { isActive: step.name === 'task' },
+  )
+
+  const start = (channel: ApiChannel) => {
+    setStep({ name: 'check', channel })
+    listChannelContent(client, channel.slug).then(
+      ({ vods, shows }) =>
+        setStep(
+          vods.length || shows.length
+            ? {
+                name: 'choice',
+                channel,
+                vodCount: vods.length,
+                showCount: shows.length,
+              }
+            : { name: 'confirm', channel, vodCount: 0, showCount: 0 },
+        ),
+      (err) => setStep({ name: 'check', channel, error: errorMessage(err) }),
+    )
+  }
+
+  const runDelete = (channel: ApiChannel, moveTo?: string) => {
+    setStep({ name: 'task', channel })
+    void task.run(async (onEvent, signal) => {
+      if (moveTo) {
+        onEvent({ type: 'step', message: `Moving content to ${moveTo}` })
+        await client.deleteChannel(channel.slug, { moveTo })
+      } else {
+        await deleteChannelWithContent(client, channel.slug, {
+          onEvent,
+          signal,
+        })
+      }
+      onEvent({ type: 'step', message: `Deleted ${channel.displayName}` })
+      changed()
+    })
+  }
+
+  const overlay =
+    step.name === 'check' ? (
+      <Popup title="Delete channel" width={54} hints="esc cancel">
+        {step.error ? (
+          <ErrorText>{step.error}</ErrorText>
+        ) : (
+          <Loading label="Checking what the channel has" />
+        )}
+      </Popup>
+    ) : step.name === 'choice' ? (
+      <Popup
+        title="Delete channel"
+        width={62}
+        borderColor="red"
+        hints="esc cancel"
+      >
+        <Text>
+          {step.channel.displayName} has {plural(step.vodCount, 'VOD')} and{' '}
+          {plural(step.showCount, 'show')}. What should happen to them?
+        </Text>
+        <box marginTop={1}>
+          <SelectList<DeleteChoice>
+            items={[
+              {
+                key: 'delete',
+                label: 'Delete them too',
+                detail: 'VODs, their chat, and shows',
+                value: 'delete',
+              },
+              {
+                key: 'move',
+                label: 'Move them to another channel',
+                value: 'move',
+              },
+              { key: 'cancel', label: 'Cancel', value: 'cancel' },
+            ]}
+            height={3}
+            onSelect={({ value }) => {
+              const { channel, vodCount, showCount } = step
+              if (value === 'delete') {
+                setStep({ name: 'confirm', channel, vodCount, showCount })
+              } else if (value === 'move') setStep({ name: 'move', channel })
+              else close()
+            }}
+          />
+        </box>
+      </Popup>
+    ) : step.name === 'move' ? (
+      <ChannelPickerPopup
+        current={step.channel.slug}
+        onCancel={close}
+        onPick={(target) => runDelete(step.channel, target)}
+      />
+    ) : step.name === 'confirm' ? (
+      <ConfirmPopup
+        title="Delete channel"
+        confirmLabel="delete"
+        destructive
+        message={
+          step.vodCount || step.showCount
+            ? `Delete ${step.channel.displayName} with ${plural(step.vodCount, 'VOD')} and ${plural(step.showCount, 'show')}? This can’t be undone.`
+            : `Delete ${step.channel.displayName}?`
+        }
+        detail="API tokens limited to this channel are deleted with it."
+        onYes={() => runDelete(step.channel)}
+        onNo={close}
+      />
+    ) : step.name === 'task' ? (
+      <Popup
+        title={`Deleting ${step.channel.displayName}`}
+        width={62}
+        borderColor={task.status === 'error' ? 'red' : undefined}
+        hints={task.status === 'running' ? 'esc stop' : 'enter continue'}
+      >
+        <TaskView task={task} />
+      </Popup>
+    ) : null
+
+  return { active, start, overlay }
+}
 
 type Mode =
   | { name: 'list' }
@@ -38,35 +213,20 @@ export function Channels() {
   const { pop, push, revision, changed, me } = useApp()
   const channels = useAsync(() => client.listChannels(), [client, revision])
   const [mode, setMode] = useState<Mode>({ name: 'list' })
-  const height = useBodyHeight(2)
+  const [cursor, setCursor] = useState(0)
+  const toast = useToast()
+  const del = useChannelDelete(() => toast.show('Deleted'))
+  const filter = useListFilter(mode.name === 'list' && !del.active)
+  const height = useBodyHeight(filter.filtering || filter.filter ? 3 : 1)
   const canAdd = me?.role === 'admin' && !me.channel
-  useCaptureKeys(mode.name === 'confirm')
 
   useKeys(
     (input, key) => {
-      if (key.escape) pop()
+      if (key.escape && !filter.filter) pop()
       else if (input === 'n' && canAdd) setMode({ name: 'add', login: '' })
       else if (input === 'r') channels.reload()
     },
-    { isActive: mode.name === 'list' },
-  )
-  useKeys(
-    (input, key) => {
-      if (mode.name !== 'confirm' || mode.busy) return
-      if (key.escape || input === 'n')
-        setMode({ name: 'add', login: mode.input.slug })
-      else if (key.return || input === 'y') {
-        setMode({ ...mode, busy: true, error: undefined })
-        client.createChannel(mode.input).then(
-          () => {
-            changed()
-            setMode({ name: 'list' })
-          },
-          (err) => setMode({ ...mode, busy: false, error: errorMessage(err) }),
-        )
-      }
-    },
-    { isActive: mode.name === 'confirm' },
+    { isActive: mode.name === 'list' && !filter.filtering && !del.active },
   )
 
   const lookup = (login: string) => {
@@ -78,61 +238,82 @@ export function Channels() {
     )
   }
 
-  const items: ListItem<ApiChannel>[] = [
-    ...(channels.data ?? []).map((c) => ({
-      key: c.slug,
-      label: c.displayName,
-      detail: [c.slug, c.twitchId && `twitch ${c.twitchId}`]
-        .filter(Boolean)
-        .join(' · '),
-      value: c,
-    })),
-  ]
+  const create = (input: ChannelInput) => {
+    setMode({ name: 'confirm', input, busy: true })
+    client.createChannel(input).then(
+      () => {
+        changed()
+        setMode({ name: 'list' })
+        toast.show('Added')
+      },
+      (err) => setMode({ name: 'confirm', input, error: errorMessage(err) }),
+    )
+  }
 
-  return (
-    <Frame
-      hints={
-        mode.name === 'list'
-          ? `↑↓ move · enter open · esc back${canAdd ? ' · n add channel' : ''} · r reload`
-          : mode.name === 'add'
-            ? 'enter look up on Twitch · esc cancel'
-            : 'enter add · esc back'
-      }
-    >
-      {channels.error ? <ErrorText>{channels.error}</ErrorText> : null}
-      {channels.loading && !channels.data ? <Loading /> : null}
+  const items = useMemo<ListItem<ApiChannel>[]>(() => {
+    const q = filter.filter.trim().toLowerCase()
+    return (channels.data ?? [])
+      .filter(
+        (c) =>
+          !q ||
+          [c.displayName, c.slug, c.twitchId ?? ''].some((v) =>
+            v.toLowerCase().includes(q),
+          ),
+      )
+      .map((c) => ({
+        key: c.slug,
+        label: c.displayName,
+        detail: [c.slug, c.twitchId && `twitch ${c.twitchId}`]
+          .filter(Boolean)
+          .join(' · '),
+        value: c,
+      }))
+  }, [channels.data, filter.filter])
 
-      {mode.name === 'list' && channels.data ? (
-        <SelectList
-          items={items}
-          height={height}
-          empty="No channels yet."
-          onSelect={({ value }) => push({ name: 'channel', slug: value.slug })}
+  const canDeleteSelected = Boolean(canAdd && items[cursor])
+
+  const overlay =
+    del.overlay ??
+    (mode.name === 'add' ? (
+      <Popup
+        title="Add channel"
+        width={56}
+        hints={mode.busy ? undefined : 'enter look up · esc cancel'}
+      >
+        <Form
+          fields={[
+            {
+              key: 'login',
+              label: 'Twitch login',
+              placeholder: 'username',
+            },
+          ]}
+          values={{ login: mode.login }}
+          isActive={!mode.busy}
+          onChange={({ login }) => setMode({ name: 'add', login: login ?? '' })}
+          onSubmit={() => lookup(mode.login)}
+          onCancel={() => setMode({ name: 'list' })}
         />
-      ) : null}
-
-      {mode.name === 'add' ? (
-        <box>
-          <Text>Twitch login of the channel to add.</Text>
-          <box flexDirection="row" marginTop={1}>
-            <Form
-              fields={[{ key: 'login', label: 'Login' }]}
-              values={{ login: mode.login }}
-              isActive={!mode.busy}
-              onChange={({ login }) =>
-                setMode({ name: 'add', login: login ?? '' })
-              }
-              onSubmit={() => lookup(mode.login)}
-              onCancel={() => setMode({ name: 'list' })}
-            />
+        {mode.busy ? (
+          <box marginTop={1}>
+            <Loading label="Looking up on Twitch" />
           </box>
-          {mode.busy ? <Loading label="Looking up on Twitch" /> : null}
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </box>
-      ) : null}
-
-      {mode.name === 'confirm' ? (
-        <box>
+        ) : null}
+        {mode.error ? (
+          <box marginTop={1}>
+            <ErrorText>{mode.error}</ErrorText>
+          </box>
+        ) : null}
+      </Popup>
+    ) : mode.name === 'confirm' ? (
+      <ConfirmPopup
+        title="Add channel"
+        confirmLabel="add"
+        enterConfirms
+        busy={mode.busy}
+        busyLabel="Adding"
+        error={mode.error}
+        message={
           <Text>
             Add <Text bold>{mode.input.displayName}</Text>{' '}
             <Text dim>
@@ -140,9 +321,44 @@ export function Channels() {
             </Text>
             ?
           </Text>
-          {mode.busy ? <Loading label="Adding" /> : null}
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </box>
+        }
+        onYes={() => create(mode.input)}
+        onNo={() => setMode({ name: 'add', login: mode.input.slug })}
+      />
+    ) : null)
+
+  return (
+    <Frame
+      overlay={overlay}
+      status={toast.message}
+      hints={
+        filter.filtering
+          ? 'type to filter · enter done · esc clear'
+          : `↑↓ move · enter open · esc back · / filter${canAdd ? ' · n add' : ''}${canDeleteSelected ? ' · d delete' : ''} · r reload`
+      }
+    >
+      <FilterBar
+        value={filter.filter}
+        onChange={filter.setFilter}
+        active={filter.filtering}
+        onDone={filter.done}
+      />
+      {channels.error ? <ErrorText>{channels.error}</ErrorText> : null}
+      {channels.loading && !channels.data ? <Loading /> : null}
+
+      {channels.data ? (
+        <SelectList
+          key={filter.filter}
+          items={items}
+          height={height}
+          isActive={mode.name === 'list' && !filter.filtering && !del.active}
+          onHighlight={setCursor}
+          empty={filter.filter ? 'No matches.' : 'No channels yet.'}
+          onSelect={({ value }) => push({ name: 'channel', slug: value.slug })}
+          onKey={(input, { value }) => {
+            if (input === 'd' && canAdd) del.start(value)
+          }}
+        />
       ) : null}
     </Frame>
   )
@@ -156,10 +372,10 @@ type FieldKey =
   | 'bannerUrl'
   | 'twitchId'
 
-const fieldLabels: Record<FieldKey, { label: string; placeholder?: string }> = {
+const fieldLabels: Record<FieldKey, Omit<FormField, 'key'>> = {
   displayName: { label: 'Name' },
   slug: { label: 'Slug', placeholder: 'new twitch login' },
-  description: { label: 'Description' },
+  description: { label: 'Description', wrap: true },
   avatarUrl: { label: 'Avatar', placeholder: 'https://… (empty to clear)' },
   bannerUrl: { label: 'Banner', placeholder: 'https://… (empty to clear)' },
   twitchId: { label: 'Twitch id', placeholder: 'empty to clear' },
@@ -195,15 +411,6 @@ type DetailMode =
       busy?: boolean
     }
   | { name: 'sync'; patch?: UpdateChannelInput; error?: string; busy?: boolean }
-  | { name: 'deleteCheck'; error?: string }
-  | { name: 'deleteChoice'; vodCount: number; showCount: number }
-  | { name: 'deleteMove' }
-  | { name: 'deleteConfirm'; vodCount: number; showCount: number }
-  | { name: 'task' }
-
-type DeleteChoice = 'delete' | 'move' | 'cancel'
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 type DetailAction =
   | { type: 'field'; key: FieldKey }
@@ -214,25 +421,27 @@ type DetailAction =
 export function Channel({ slug }: { slug: string }) {
   const client = useClient()
   const { pop, replace, revision, changed, canManage, config, me } = useApp()
-  const task = useTask()
   const channel = useAsync(
     () => client.getChannel(slug),
     [client, slug, revision],
   )
   const [mode, setMode] = useState<DetailMode>({ name: 'menu' })
+  const toast = useToast()
+  const del = useChannelDelete(pop)
   const height = useBodyHeight(9)
 
   useKeys(
     (_, key) => {
       if (key.escape) pop()
     },
-    { isActive: mode.name === 'menu' },
+    { isActive: mode.name === 'menu' && !del.active },
   )
 
   const save = async (input: UpdateChannelInput) => {
     const updated = await client.updateChannel(slug, input)
     changed()
     setMode({ name: 'menu' })
+    toast.show('Saved')
     if (updated.slug !== slug) replace({ name: 'channel', slug: updated.slug })
   }
 
@@ -251,25 +460,6 @@ export function Channel({ slug }: { slug: string }) {
       }
     },
     { isActive: mode.name === 'sync' },
-  )
-  useKeys(
-    (_, key) => {
-      if (key.escape) setMode({ name: 'menu' })
-    },
-    { isActive: mode.name === 'deleteCheck' || mode.name === 'deleteChoice' },
-  )
-  useKeys(
-    (_, key) => {
-      if (task.status === 'running') {
-        if (key.escape) task.cancel()
-      } else if (key.escape || key.return) {
-        const done = task.status === 'done'
-        task.reset()
-        if (done) pop()
-        else setMode({ name: 'menu' })
-      }
-    },
-    { isActive: mode.name === 'task' },
   )
 
   const c = channel.data
@@ -318,20 +508,7 @@ export function Channel({ slug }: { slug: string }) {
         values: Object.fromEntries(c.links.map((l) => [l.platform, l.url])),
       })
     } else if (a.type === 'delete') {
-      setMode({ name: 'deleteCheck' })
-      listChannelContent(client, c.slug).then(
-        ({ vods, shows }) =>
-          setMode(
-            vods.length || shows.length
-              ? {
-                  name: 'deleteChoice',
-                  vodCount: vods.length,
-                  showCount: shows.length,
-                }
-              : { name: 'deleteConfirm', vodCount: 0, showCount: 0 },
-          ),
-        (err) => setMode({ name: 'deleteCheck', error: errorMessage(err) }),
-      )
+      del.start(c)
     } else {
       setMode({ name: 'sync', busy: true })
       channelSyncFromTwitch(c).then(
@@ -360,50 +537,108 @@ export function Channel({ slug }: { slug: string }) {
     )
   }
 
-  const runDelete = (moveTo?: string) => {
-    setMode({ name: 'task' })
-    void task.run(async (onEvent, signal) => {
-      if (moveTo) {
-        onEvent({ type: 'step', message: `Moving content to ${moveTo}` })
-        await client.deleteChannel(c.slug, { moveTo })
-      } else {
-        await deleteChannelWithContent(client, c.slug, { onEvent, signal })
-      }
-      onEvent({ type: 'step', message: `Deleted ${c.displayName}` })
-      changed()
-    })
-  }
-
   const site = config.url?.replace(/\/+$/, '')
   const syncChanges =
     mode.name === 'sync' && mode.patch ? Object.entries(mode.patch) : []
 
+  const overlay =
+    del.overlay ??
+    (mode.name === 'field' ? (
+      <FieldPopup
+        title={`Edit ${fieldLabels[mode.key].label.toLowerCase()}`}
+        field={{ key: 'value', ...fieldLabels[mode.key] }}
+        value={mode.value}
+        onChange={(value) => setMode({ ...mode, value })}
+        tip={
+          mode.key === 'slug'
+            ? 'The old slug will keep redirecting here.'
+            : undefined
+        }
+        busy={mode.busy}
+        error={mode.error}
+        onSubmit={() => saveField(mode.key, mode.value)}
+        onCancel={() => setMode({ name: 'menu' })}
+      />
+    ) : mode.name === 'links' ? (
+      <Popup
+        title="Social links"
+        width={68}
+        hints={mode.busy ? undefined : 'tab field · enter next/save · esc cancel'}
+      >
+        <Form
+          fields={channelPlatforms.map((p) => ({
+            key: p,
+            label: platformLabels[p],
+            placeholder: 'https://…',
+          }))}
+          values={mode.values}
+          onChange={(values) => setMode({ ...mode, values })}
+          isActive={!mode.busy}
+          onSubmit={() => saveLinks(mode.values)}
+          onCancel={() => setMode({ name: 'menu' })}
+        />
+        {mode.busy ? (
+          <box marginTop={1}>
+            <Loading label="Saving" />
+          </box>
+        ) : null}
+        {mode.error ? (
+          <box marginTop={1}>
+            <ErrorText>{mode.error}</ErrorText>
+          </box>
+        ) : null}
+      </Popup>
+    ) : mode.name === 'sync' ? (
+      <Popup
+        title="Sync from Twitch"
+        width={64}
+        hints={
+          mode.busy
+            ? undefined
+            : syncChanges.length
+              ? 'enter apply · esc cancel'
+              : 'enter close'
+        }
+      >
+        {mode.busy && !mode.patch ? (
+          <Loading label="Looking up on Twitch" />
+        ) : null}
+        {mode.patch && !syncChanges.length ? (
+          <Text>Already matches Twitch.</Text>
+        ) : null}
+        {syncChanges.length ? (
+          <box>
+            <Text>Apply these changes from Twitch?</Text>
+            <box marginTop={1}>
+              {syncChanges.map(([key, value]) => (
+                <Text key={key}>
+                  <Text dim>{key.padEnd(12)}</Text>
+                  {String(c[key as keyof ApiChannel] ?? '—')} →{' '}
+                  <Text bold>{String(value)}</Text>
+                </Text>
+              ))}
+            </box>
+          </box>
+        ) : null}
+        {mode.busy && mode.patch ? (
+          <box marginTop={1}>
+            <Loading label="Saving" />
+          </box>
+        ) : null}
+        {mode.error ? (
+          <box marginTop={1}>
+            <ErrorText>{mode.error}</ErrorText>
+          </box>
+        ) : null}
+      </Popup>
+    ) : null)
+
   return (
     <Frame
       title={c.displayName}
-      hints={
-        mode.name === 'menu'
-          ? manageable
-            ? '↑↓ move · enter select · esc back'
-            : 'esc back'
-          : mode.name === 'task'
-            ? task.status === 'running'
-              ? 'esc stop'
-              : 'enter continue'
-            : mode.name === 'deleteConfirm'
-              ? ''
-              : mode.name === 'deleteCheck' ||
-                  mode.name === 'deleteChoice' ||
-                  mode.name === 'deleteMove'
-                ? '↑↓ move · enter select · esc cancel'
-                : mode.name === 'sync'
-                  ? syncChanges.length
-                    ? 'enter apply · esc cancel'
-                    : 'enter back'
-                  : mode.name === 'links'
-                    ? '↑↓ move · enter next/save · esc cancel'
-                    : 'enter save · esc cancel'
-      }
+      overlay={overlay}
+      status={toast.message}
+      hints={manageable ? '↑↓ move · enter select · esc back' : 'esc back'}
     >
       <box marginBottom={1}>
         <Text dim>
@@ -426,152 +661,25 @@ export function Channel({ slug }: { slug: string }) {
         </box>
       </box>
 
-      {mode.name === 'menu' && manageable ? (
-        <SelectList items={actions} height={height} onSelect={onAction} />
-      ) : null}
-      {mode.name === 'menu' && !manageable ? (
-        <Text dim>Editing a channel needs an admin token for it.</Text>
-      ) : null}
-
-      {mode.name === 'field' ? (
-        <box>
-          {mode.key === 'slug' ? (
-            <Text dim>The old slug will keep redirecting here.</Text>
-          ) : null}
-          <Form
-            fields={[{ key: 'value', ...fieldLabels[mode.key] }]}
-            values={{ value: mode.value }}
-            onChange={({ value }) => setMode({ ...mode, value: value ?? '' })}
-            isActive={!mode.busy}
-            onSubmit={() => saveField(mode.key, mode.value)}
-            onCancel={() => setMode({ name: 'menu' })}
-          />
-          {mode.busy ? <Loading label="Saving" /> : null}
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </box>
-      ) : null}
-
-      {mode.name === 'links' ? (
-        <box>
-          <Text dim>Leave a platform empty to remove it.</Text>
-          <Form
-            fields={channelPlatforms.map((p) => ({
-              key: p,
-              label: platformLabels[p],
-              placeholder: 'https://…',
-            }))}
-            values={mode.values}
-            onChange={(values) => setMode({ ...mode, values })}
-            isActive={!mode.busy}
-            onSubmit={() => saveLinks(mode.values)}
-            onCancel={() => setMode({ name: 'menu' })}
-          />
-          {mode.busy ? <Loading label="Saving" /> : null}
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </box>
-      ) : null}
-
-      {mode.name === 'deleteCheck' ? (
-        mode.error ? (
-          <ErrorText>{mode.error}</ErrorText>
-        ) : (
-          <Loading label="Checking what the channel has" />
-        )
-      ) : null}
-
-      {mode.name === 'deleteChoice' ? (
-        <box>
-          <Text>
-            {c.displayName} has {plural(mode.vodCount, 'VOD')} and{' '}
-            {plural(mode.showCount, 'show')}. What should happen to them?
-          </Text>
-          <SelectList<DeleteChoice>
-            items={[
-              {
-                key: 'delete',
-                label: 'Delete them too',
-                detail: 'VODs, their chat, and shows',
-                value: 'delete',
-              },
-              {
-                key: 'move',
-                label: 'Move them to another channel',
-                value: 'move',
-              },
-              { key: 'cancel', label: 'Cancel', value: 'cancel' },
-            ]}
-            height={3}
-            onSelect={({ value }) => {
-              const { vodCount, showCount } = mode
-              if (value === 'delete') {
-                setMode({ name: 'deleteConfirm', vodCount, showCount })
-              } else if (value === 'move') setMode({ name: 'deleteMove' })
-              else setMode({ name: 'menu' })
-            }}
-          />
-        </box>
-      ) : null}
-
-      {mode.name === 'deleteMove' ? (
-        <ChannelPicker
-          current={c.slug}
-          onCancel={() => setMode({ name: 'menu' })}
-          onPick={(target) => runDelete(target)}
+      {manageable ? (
+        <SelectList
+          items={actions}
+          height={height}
+          isActive={mode.name === 'menu' && !del.active}
+          onSelect={onAction}
         />
-      ) : null}
-
-      {mode.name === 'deleteConfirm' ? (
-        <box>
-          <Confirm
-            message={
-              mode.vodCount || mode.showCount
-                ? `Delete ${c.displayName} with ${plural(mode.vodCount, 'VOD')} and ${plural(mode.showCount, 'show')}? This can't be undone.`
-                : `Delete ${c.displayName}?`
-            }
-            onYes={() => runDelete()}
-            onNo={() => setMode({ name: 'menu' })}
-          />
-          <Text dim>
-            API tokens limited to this channel are deleted with it.
-          </Text>
-        </box>
-      ) : null}
-
-      {mode.name === 'task' ? <TaskView task={task} /> : null}
-
-      {mode.name === 'sync' ? (
-        <box>
-          {mode.busy && !mode.patch ? (
-            <Loading label="Looking up on Twitch" />
-          ) : null}
-          {mode.patch && !syncChanges.length ? (
-            <Text>Already matches Twitch.</Text>
-          ) : null}
-          {syncChanges.length ? (
-            <>
-              <Text>Apply these changes from Twitch?</Text>
-              {syncChanges.map(([key, value]) => (
-                <Text key={key}>
-                  <Text dim>{key.padEnd(12)}</Text>
-                  {String(c[key as keyof ApiChannel] ?? '—')} →{' '}
-                  <Text bold>{String(value)}</Text>
-                </Text>
-              ))}
-            </>
-          ) : null}
-          {mode.busy && mode.patch ? <Loading label="Saving" /> : null}
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </box>
-      ) : null}
+      ) : (
+        <Text dim>Editing a channel needs an admin token for it.</Text>
+      )}
     </Frame>
   )
 }
 
 /**
- * Picks a channel other than `current`, for moving a VOD or show.
+ * Picks a channel other than `current` in a popup, for moving a VOD or show.
  * Moving needs a token that can reach both channels.
  */
-export function ChannelPicker({
+export function ChannelPickerPopup({
   current,
   onPick,
   onCancel,
@@ -586,7 +694,7 @@ export function ChannelPicker({
 }) {
   const client = useClient()
   const channels = useAsync(() => client.listChannels(), [client])
-  const height = useBodyHeight(10)
+  const height = Math.min(10, useBodyHeight(6))
 
   useKeys(
     (_, key) => {
@@ -605,8 +713,11 @@ export function ChannelPicker({
     }))
 
   return (
-    <box>
-      <Text>Move to which channel?</Text>
+    <Popup
+      title="Move to channel"
+      width={56}
+      hints={busy ? undefined : 'esc cancel'}
+    >
       {channels.error ? <ErrorText>{channels.error}</ErrorText> : null}
       {channels.loading && !channels.data ? <Loading /> : null}
       {channels.data ? (
@@ -618,8 +729,16 @@ export function ChannelPicker({
           onSelect={({ value }) => onPick(value)}
         />
       ) : null}
-      {busy ? <Loading label="Moving" /> : null}
-      {error ? <ErrorText>{error}</ErrorText> : null}
-    </box>
+      {busy ? (
+        <box marginTop={1}>
+          <Loading label="Moving" />
+        </box>
+      ) : null}
+      {error ? (
+        <box marginTop={1}>
+          <ErrorText>{error}</ErrorText>
+        </box>
+      ) : null}
+    </Popup>
   )
 }

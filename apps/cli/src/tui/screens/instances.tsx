@@ -1,8 +1,6 @@
 import { ApiClient } from '@owotv/core'
 import { useState } from 'react'
-import { chatCacheDir } from '../../chat-source'
 import {
-  configPath,
   instanceNameFor,
   loadConfigFile,
   normalizeUrl,
@@ -114,10 +112,11 @@ export function InstancesPopup({ onClose }: { onClose: () => void }) {
   return (
     <Popup
       title="Instances"
+      zIndex={20}
       hints={
         mode.name === 'delete'
-          ? ''
-          : '↑↓ move · enter switch · e edit · d delete · esc close'
+          ? 'y remove · esc cancel'
+          : 'e edit · d delete · esc close'
       }
     >
       {config.envOverride ? (
@@ -162,15 +161,6 @@ export function InstancesPopup({ onClose }: { onClose: () => void }) {
         </box>
       ) : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
-
-      <box marginTop={1}>
-        <Text dim truncate>
-          Config: {configPath}
-        </Text>
-        <Text dim truncate>
-          Chat cache: {chatCacheDir}
-        </Text>
-      </box>
     </Popup>
   )
 }
@@ -223,7 +213,8 @@ function InstanceForm({
   return (
     <Popup
       title={edit ? `Edit ${edit}` : 'Add an instance'}
-      hints="↑↓/tab move · enter next/save · esc back"
+      zIndex={20}
+      hints={state.busy ? undefined : 'tab field · enter next/save · esc back'}
     >
       <Form
         fields={[
@@ -250,11 +241,16 @@ function InstanceForm({
         onSubmit={() => void save()}
         onCancel={onCancel}
       />
-      <box marginTop={1}>
-        {state.busy ? <Loading label="Checking connection" /> : null}
-        {state.error ? <ErrorText>{state.error}</ErrorText> : null}
-        <Text dim>Create tokens with `owotv token create --remote`.</Text>
-      </box>
+      {state.busy ? (
+        <box marginTop={1}>
+          <Loading label="Checking connection" />
+        </box>
+      ) : null}
+      {state.error ? (
+        <box marginTop={1}>
+          <ErrorText>{state.error}</ErrorText>
+        </box>
+      ) : null}
     </Popup>
   )
 }

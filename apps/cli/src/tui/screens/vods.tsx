@@ -1,18 +1,21 @@
 import { useTerminalDimensions } from '@opentui/react'
 import type { ApiVod } from '@owotv/shared'
 import { useMemo, useState } from 'react'
+import { errorMessage } from '../../output'
 import {
+  ConfirmPopup,
   ErrorText,
+  FilterBar,
   Frame,
   Loading,
   SelectList,
   Text,
-  TextInput,
   useBodyHeight,
+  useListFilter,
   type ListItem,
 } from '../components'
-import { useApp, useClient, useKeys, useScreenActive } from '../context'
-import { useAsync } from '../hooks'
+import { useApp, useClient, useKeys } from '../context'
+import { useAsync, useToast } from '../hooks'
 import { formatDuration } from './vod'
 
 export async function listAllVods(
@@ -34,41 +37,32 @@ const chatLabel = (v: ApiVod) =>
       : v.chatStatus
 
 export function Vods() {
-  const { push, pop, revision, canWrite } = useApp()
+  const { push, pop, revision, changed, canWrite } = useApp()
   const client = useClient()
   const vods = useAsync(() => listAllVods(client), [client, revision])
-  const [filter, setFilter] = useState('')
-  const [filtering, setFiltering] = useState(false)
-  const active = useScreenActive()
+  const [deleting, setDeleting] = useState<{
+    vod: ApiVod
+    busy?: boolean
+    error?: string
+  }>()
+  const filter = useListFilter(!deleting)
+  const toast = useToast()
   const [cursor, setCursor] = useState(0)
   const { width } = useTerminalDimensions()
-  const height = useBodyHeight(filtering || filter ? 3 : 1)
+  const height = useBodyHeight(filter.filtering || filter.filter ? 3 : 1)
 
   useKeys(
     (input, key) => {
-      if (input === '/') setFiltering(true)
-      else if (input === 'r') vods.reload()
+      if (input === 'r') vods.reload()
       else if (input === 'n' && canWrite()) push({ name: 'import' })
-      else if (key.escape) {
-        if (filter) setFilter('')
-        else pop()
-      }
+      else if (key.escape && !filter.filter) pop()
     },
-    { isActive: !filtering },
-  )
-  useKeys(
-    (_, key) => {
-      if (key.escape) {
-        setFilter('')
-        setFiltering(false)
-      }
-    },
-    { isActive: filtering },
+    { isActive: !filter.filtering && !deleting },
   )
 
   const multiChannel = new Set(vods.data?.map((v) => v.channel)).size > 1
   const items = useMemo<ListItem<ApiVod>[]>(() => {
-    const q = filter.trim().toLowerCase()
+    const q = filter.filter.trim().toLowerCase()
     return (vods.data ?? [])
       .filter(
         (v) =>
@@ -84,46 +78,74 @@ export function Vods() {
         dim: v.chatStatus !== 'ready',
         value: v,
       }))
-  }, [vods.data, filter, multiChannel])
+  }, [vods.data, filter.filter, multiChannel])
+
+  const highlighted = items[cursor]?.value
+  const canDeleteSelected = Boolean(highlighted && canWrite(highlighted.channel))
+
+  const overlay = deleting ? (
+    <ConfirmPopup
+      title="Delete VOD"
+      confirmLabel="delete"
+      destructive
+      busy={deleting.busy}
+      busyLabel="Deleting"
+      error={deleting.error}
+      message={`Delete “${deleting.vod.title}” and its chat? This can’t be undone.`}
+      onYes={() => {
+        setDeleting({ vod: deleting.vod, busy: true })
+        client.deleteVod(deleting.vod.slug).then(
+          () => {
+            setDeleting(undefined)
+            changed()
+            toast.show('Deleted')
+          },
+          (err) =>
+            setDeleting({ vod: deleting.vod, error: errorMessage(err) }),
+        )
+      }}
+      onNo={() => setDeleting(undefined)}
+    />
+  ) : null
 
   return (
     <Frame
+      overlay={overlay}
+      status={toast.message}
       hints={
-        filtering
+        filter.filtering
           ? 'type to filter · enter done · esc clear'
-          : `↑↓ move · enter open · esc back · / filter${canWrite() ? ' · n import' : ''} · r reload`
+          : `↑↓ move · enter open · esc back · / filter${canWrite() ? ' · n import' : ''}${canDeleteSelected ? ' · d delete' : ''} · r reload`
       }
     >
-      {filtering || filter ? (
-        <box flexDirection="row" marginBottom={1}>
-          <Text fg="gray">/ </Text>
-          <TextInput
-            value={filter}
-            onChange={setFilter}
-            focus={filtering && active}
-            onSubmit={() => setFiltering(false)}
-          />
-        </box>
-      ) : null}
+      <FilterBar
+        value={filter.filter}
+        onChange={filter.setFilter}
+        active={filter.filtering}
+        onDone={filter.done}
+      />
       {vods.error ? <ErrorText>{vods.error}</ErrorText> : null}
       {vods.loading && !vods.data ? (
         <Loading label="Loading VODs" />
       ) : (
         <box flexDirection="row" gap={2} flexGrow={1}>
-          <box flexGrow={1} flexShrink={1}>
+          <box flexGrow={1} flexShrink={1} minWidth={0}>
             <SelectList
-              key={filter}
+              key={filter.filter}
               items={items}
               height={height}
-              isActive={!filtering}
+              isActive={!filter.filtering && !deleting}
               onHighlight={setCursor}
-              empty={filter ? 'No matches.' : 'No VODs yet.'}
+              empty={filter.filter ? 'No matches.' : 'No VODs yet.'}
               onSelect={(item) => push({ name: 'vod', slug: item.value.slug })}
+              onKey={(input, item) => {
+                if (input === 'd' && canWrite(item.value.channel)) {
+                  setDeleting({ vod: item.value })
+                }
+              }}
             />
           </box>
-          {width >= 110 && items[cursor] ? (
-            <VodPreview vod={items[cursor].value} />
-          ) : null}
+          {width >= 110 && highlighted ? <VodPreview vod={highlighted} /> : null}
         </box>
       )}
     </Frame>

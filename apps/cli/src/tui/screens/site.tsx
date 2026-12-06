@@ -26,11 +26,14 @@ import {
   type SiteField,
 } from '../../site'
 import {
-  Confirm,
+  ConfirmPopup,
   ErrorText,
+  FieldPopup,
   Form,
+  formHints,
   Frame,
   Loading,
+  Popup,
   SelectList,
   Text,
   useBodyHeight,
@@ -38,7 +41,7 @@ import {
   type ListItem,
 } from '../components'
 import { useApp, useClient, useKeys } from '../context'
-import { useAsync } from '../hooks'
+import { useAsync, useToast } from '../hooks'
 
 type Save = (patch: SiteSettingsPatch) => Promise<void>
 
@@ -67,6 +70,12 @@ const clip = (text: string, max = 48) =>
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
+const WRAPPED_SITE_FIELDS = new Set([
+  'description',
+  'footer.tagline',
+  'footer.copyright',
+])
+
 export function Site() {
   const client = useClient()
   const { pop, revision, changed } = useApp()
@@ -84,7 +93,8 @@ export function Site() {
   const [saved, setSaved] = useState<{ after: number; data: SiteSettings }>()
   const [mode, setMode] = useState<Mode>({ name: 'menu' })
   const [cursor, setCursor] = useState(0)
-  const height = useBodyHeight(3)
+  const toast = useToast()
+  const height = useBodyHeight(1)
 
   useKeys(
     (_, key) => {
@@ -157,7 +167,10 @@ export function Site() {
       // Toggles straight away; there's nothing to type.
       setMode({ name: 'toggle' })
       save(patchPath(s, field.path, !getPath(s, field.path))).then(
-        () => setMode({ name: 'menu' }),
+        () => {
+          setMode({ name: 'menu' })
+          toast.show('Saved')
+        },
         (err) => setMode({ name: 'toggle', error: errorMessage(err) }),
       )
       return
@@ -174,68 +187,63 @@ export function Site() {
     setMode({ name: 'field', field, value, busy: true })
     parseFieldValue(client, field, value)
       .then((parsed) => save(patchPath(s, field.path, parsed)))
-      .then(back, (err) =>
-        setMode({ name: 'field', field, value, error: errorMessage(err) }),
+      .then(
+        () => {
+          back()
+          toast.show('Saved')
+        },
+        (err) =>
+          setMode({ name: 'field', field, value, error: errorMessage(err) }),
       )
   }
 
+  const overlay =
+    mode.name === 'field' ? (
+      <FieldPopup
+        title={mode.field.label}
+        field={{
+          key: 'value',
+          label: mode.field.label,
+          placeholder:
+            mode.field.kind === 'image'
+              ? 'URL, /path, or local file (empty to clear)'
+              : undefined,
+          wrap: WRAPPED_SITE_FIELDS.has(mode.field.path),
+        }}
+        value={mode.value}
+        onChange={(value) => setMode({ ...mode, value })}
+        tip={mode.field.help}
+        busy={mode.busy}
+        error={mode.error}
+        onSubmit={() => saveField(mode.field, mode.value)}
+        onCancel={back}
+      />
+    ) : null
+
   return (
     <Frame
-      hints={
-        mode.name === 'field'
-          ? 'enter save · esc cancel'
-          : '↑↓ move · enter edit · esc back'
-      }
+      overlay={overlay}
+      status={toast.message}
+      hints="↑↓ move · enter edit · esc back"
     >
-      {mode.name === 'menu' || mode.name === 'toggle' ? (
-        <box>
-          <SelectList
-            items={items}
-            height={height}
-            initialIndex={cursor}
-            onHighlight={setCursor}
-            isActive={
-              mode.name === 'menu' || (mode.name === 'toggle' && !!mode.error)
-            }
-            onSelect={onSelect}
-          />
-          {mode.name === 'toggle' && !mode.error ? (
-            <Loading label="Saving" />
-          ) : null}
-          {mode.name === 'toggle' && mode.error ? (
-            <ErrorText>{mode.error}</ErrorText>
-          ) : null}
-          <box flexDirection="row" marginTop={1}>
-            <Text dim>
-              Run `owotv site edit` to edit everything at once as JSON.
-            </Text>
-          </box>
-        </box>
-      ) : null}
-
-      {mode.name === 'field' ? (
-        <box>
-          <Text dim>{mode.field.help}</Text>
-          {mode.field.kind === 'image' ? (
-            <Text dim>
-              A URL, a path on the site, or a local file to upload. Leave empty
-              for none.
-            </Text>
-          ) : null}
-          <box flexDirection="row" marginTop={1}>
-            <Form
-              fields={[{ key: 'value', label: mode.field.label }]}
-              values={{ value: mode.value }}
-              onChange={({ value }) => setMode({ ...mode, value: value ?? '' })}
-              isActive={!mode.busy}
-              onSubmit={() => saveField(mode.field, mode.value)}
-              onCancel={back}
-            />
-          </box>
-          {mode.busy ? <Loading label="Saving" /> : null}
-          {mode.error ? <ErrorText>{mode.error}</ErrorText> : null}
-        </box>
-      ) : null}
+      <box>
+        <SelectList
+          items={items}
+          height={height}
+          initialIndex={cursor}
+          onHighlight={setCursor}
+          isActive={
+            mode.name === 'menu' || (mode.name === 'toggle' && !!mode.error)
+          }
+          onSelect={onSelect}
+        />
+        {mode.name === 'toggle' && !mode.error ? (
+          <Loading label="Saving" />
+        ) : null}
+        {mode.name === 'toggle' && mode.error ? (
+          <ErrorText>{mode.error}</ErrorText>
+        ) : null}
+      </box>
     </Frame>
   )
 }
@@ -267,7 +275,7 @@ function ListEditor<T>({
   fromValues,
   newItem,
   pickType,
-  note,
+  formTip,
 }: {
   title: string
   items: T[]
@@ -280,18 +288,22 @@ function ListEditor<T>({
   fromValues: (item: T, values: Record<string, string>) => T
   /** A blank item to add, or undefined when `pickType` chooses one first. */
   newItem?: () => T
-  pickType?: { items: ListItem<T>[] }
-  note?: string
+  pickType?: { title: string; items: ListItem<T>[] }
+  /** Short tip shown at the bottom inside the container while editing an item. */
+  formTip?: (item: T) => string | undefined
 }) {
   const [mode, setMode] = useState<ListMode<T>>({ name: 'list' })
   const [cursor, setCursor] = useState(0)
+  const [formFocus, setFormFocus] = useState(0)
   const [listKey, setListKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const height = useBodyHeight(4)
+  const toast = useToast()
+  const height = useBodyHeight(1)
   /** Moves to another step. An error belongs to the step that made it. */
   const go = (next: ListMode<T>) => {
     setError(undefined)
+    if (next.name === 'form') setFormFocus(0)
     setMode(next)
   }
 
@@ -332,6 +344,7 @@ function ListEditor<T>({
     run(next, () => {
       setCursor(to)
       setListKey((k) => k + 1)
+      toast.show('Saved')
     })
   }
 
@@ -392,23 +405,69 @@ function ListEditor<T>({
     run(next, () => {
       setCursor(at)
       setMode({ name: 'list' })
+      toast.show('Saved')
     })
   }
+
+  const activeFields = mode.name === 'form' ? fields(mode.item) : []
+
+  const overlay =
+    mode.name === 'pickType' && pickType ? (
+      <Popup title={pickType.title} width={68} hints="esc cancel">
+        <SelectList
+          items={pickType.items}
+          height={Math.min(10, height)}
+          onSelect={({ value }) =>
+            go({
+              name: 'form',
+              index: null,
+              item: value,
+              values: toValues(value),
+            })
+          }
+        />
+      </Popup>
+    ) : mode.name === 'delete' ? (
+      <ConfirmPopup
+        title="Remove"
+        message={`Remove “${label(mode.item)}”?`}
+        confirmLabel="remove"
+        destructive
+        busy={busy}
+        busyLabel="Saving"
+        error={error}
+        onYes={() => {
+          const index = locate(mode.index, mode.item)
+          if (index === -1) return changedElsewhere()
+          run(
+            items.filter((_, i) => i !== index),
+            () => {
+              setCursor(Math.max(0, index - 1))
+              setMode({ name: 'list' })
+              toast.show('Removed')
+            },
+          )
+        }}
+        onNo={() => {
+          setError(undefined)
+          setMode({ name: 'list' })
+        }}
+      />
+    ) : null
 
   return (
     <Frame
       title={title}
+      overlay={overlay}
+      tip={mode.name === 'form' ? formTip?.(mode.item) : undefined}
+      status={toast.message}
       hints={
-        mode.name === 'list'
-          ? '↑↓ move · enter edit · a add · d delete · K/J reorder · esc back'
-          : mode.name === 'form'
-            ? '↑↓ field · enter next/save · esc cancel'
-            : mode.name === 'pickType'
-              ? '↑↓ move · enter choose · esc cancel'
-              : ''
+        mode.name === 'form'
+          ? formHints(activeFields, formFocus)
+          : '↑↓ move · enter edit · esc back · a add · d delete · K/J reorder'
       }
     >
-      {mode.name === 'list' ? (
+      {mode.name !== 'form' ? (
         <box>
           <SelectList
             key={listKey}
@@ -416,7 +475,7 @@ function ListEditor<T>({
             height={height}
             initialIndex={cursor}
             onHighlight={setCursor}
-            isActive={!busy}
+            isActive={mode.name === 'list' && !busy}
             onSelect={({ value }) => {
               if (value < 0) return startAdd()
               const item = items[value]!
@@ -428,40 +487,18 @@ function ListEditor<T>({
               })
             }}
           />
-          {note ? (
-            <box flexDirection="row" marginTop={1}>
-              <Text dim>{note}</Text>
-            </box>
-          ) : null}
+          {mode.name === 'list' && busy ? <Loading label="Saving" /> : null}
+          {mode.name === 'list' && error ? <ErrorText>{error}</ErrorText> : null}
         </box>
-      ) : null}
-
-      {mode.name === 'pickType' && pickType ? (
-        <box>
-          <Text>Add which kind of section?</Text>
-          <SelectList
-            items={pickType.items}
-            height={height}
-            onSelect={({ value }) =>
-              go({
-                name: 'form',
-                index: null,
-                item: value,
-                values: toValues(value),
-              })
-            }
-          />
-        </box>
-      ) : null}
-
-      {mode.name === 'form' ? (
+      ) : (
         <box>
           <Text bold>{mode.index === null ? 'New' : label(mode.item)}</Text>
-          <box flexDirection="row" marginTop={1}>
+          <box marginTop={1}>
             <Form
-              fields={fields(mode.item)}
+              fields={activeFields}
               values={mode.values}
               onChange={(values) => setMode({ ...mode, values })}
+              onFocusChange={setFormFocus}
               isActive={!busy}
               onSubmit={submitForm}
               onCancel={() => {
@@ -470,38 +507,21 @@ function ListEditor<T>({
               }}
             />
           </box>
+          {busy ? (
+            <box marginTop={1}>
+              <Loading label="Saving" />
+            </box>
+          ) : null}
+          {error ? (
+            <box marginTop={1}>
+              <ErrorText>{error}</ErrorText>
+            </box>
+          ) : null}
         </box>
-      ) : null}
-
-      {mode.name === 'delete' && !busy ? (
-        <Confirm
-          message={`Remove ${label(mode.item)}?`}
-          onYes={() => {
-            const index = locate(mode.index, mode.item)
-            if (index === -1) return changedElsewhere()
-            run(
-              items.filter((_, i) => i !== index),
-              () => {
-                setCursor(Math.max(0, index - 1))
-                setMode({ name: 'list' })
-              },
-            )
-          }}
-          onNo={() => {
-            setError(undefined)
-            setMode({ name: 'list' })
-          }}
-        />
-      ) : null}
-
-      {busy ? <Loading label="Saving" /> : null}
-      {error ? <ErrorText>{error}</ErrorText> : null}
+      )}
     </Frame>
   )
 }
-
-const LONG_TEXT_NOTE =
-  'Text can use [links](https://…) and **bold**. For several paragraphs, use `owotv site edit`.'
 
 function LinksEditor({ site, save, onBack }: EditorProps) {
   return (
@@ -539,8 +559,8 @@ function FaqEditor({ site, save, onBack }: EditorProps) {
       onBack={onBack}
       label={(e) => e.question || 'New question'}
       fields={() => [
-        { key: 'question', label: 'Question' },
-        { key: 'answer', label: 'Answer' },
+        { key: 'question', label: 'Question', wrap: true },
+        { key: 'answer', label: 'Answer', multiline: true },
       ]}
       toValues={(e) => ({ question: e.question, answer: e.answer })}
       fromValues={(_, v) => ({
@@ -548,7 +568,7 @@ function FaqEditor({ site, save, onBack }: EditorProps) {
         answer: v.answer?.trim() ?? '',
       })}
       newItem={() => ({ question: '', answer: '' })}
-      note={`${LONG_TEXT_NOTE} {name} is replaced with the site name.`}
+      formTip={() => 'Supports **bold**, [links](https://…), and {name}'}
     />
   )
 }
@@ -565,6 +585,7 @@ function sectionFields(section: HomeSection): FormField[] {
     key: 'title',
     label: 'Heading',
     placeholder: info.title || 'none',
+    wrap: true,
   }
   switch (section.type) {
     case 'hero':
@@ -601,7 +622,7 @@ function sectionFields(section: HomeSection): FormField[] {
       return [
         title,
         { key: 'style', label: 'Style', options: textStyles },
-        { key: 'body', label: 'Text' },
+        { key: 'body', label: 'Text', multiline: true },
       ]
     default:
       return [title]
@@ -670,8 +691,10 @@ function HomeEditor({ site, save, onBack }: EditorProps) {
       fields={sectionFields}
       toValues={sectionValues}
       fromValues={sectionFromValues}
-      pickType={{ items: pick }}
-      note={`Top to bottom. Explore, FAQ and text panels sit side by side in pairs. Empty sections are hidden. Pick layout, size and style with ←→. ${LONG_TEXT_NOTE}`}
+      pickType={{ title: 'Add section', items: pick }}
+      formTip={(s) =>
+        s.type === 'text' ? 'Supports **bold** and [links](https://…)' : undefined
+      }
     />
   )
 }

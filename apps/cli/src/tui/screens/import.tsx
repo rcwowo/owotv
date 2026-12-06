@@ -73,7 +73,7 @@ export function Import() {
         ) : channels.error ? null : channels.data?.length ? (
           <>
             <Text>Which channel is this stream from?</Text>
-            <box flexDirection="row" marginTop={1}>
+            <box marginTop={1}>
               <SelectList
                 items={channels.data.map((c) => ({
                   key: c.slug,
@@ -124,39 +124,36 @@ export function Import() {
   if (step.name === 'manual') {
     return (
       <Frame title="Import" hints="enter continue · esc back">
-        <Text>Paste a Twitch VOD URL or id.</Text>
-        <box marginTop={1}>
-          <Form
-            fields={[
-              {
-                key: 'input',
-                label: 'Twitch VOD',
-                placeholder: 'https://twitch.tv/videos/…',
-              },
-            ]}
-            values={{ input: step.input }}
-            onChange={({ input }) =>
-              setStep({ ...step, input: input ?? '', error: undefined })
+        <Form
+          fields={[
+            {
+              key: 'input',
+              label: 'Twitch VOD',
+              placeholder: 'https://twitch.tv/videos/…',
+            },
+          ]}
+          values={{ input: step.input }}
+          onChange={({ input }) =>
+            setStep({ ...step, input: input ?? '', error: undefined })
+          }
+          onSubmit={() => {
+            try {
+              setStep({
+                name: 'details',
+                channel: step.channel,
+                twitchId: parseTwitchVodId(step.input),
+              })
+            } catch (err) {
+              setStep({ ...step, error: errorMessage(err) })
             }
-            onSubmit={() => {
-              try {
-                setStep({
-                  name: 'details',
-                  channel: step.channel,
-                  twitchId: parseTwitchVodId(step.input),
-                })
-              } catch (err) {
-                setStep({ ...step, error: errorMessage(err) })
-              }
-            }}
-            onCancel={() =>
-              step.channel.twitchId
-                ? setStep({ name: 'pick', channel: step.channel })
-                : back()
-            }
-          />
-          {step.error ? <ErrorText>{step.error}</ErrorText> : null}
-        </box>
+          }}
+          onCancel={() =>
+            step.channel.twitchId
+              ? setStep({ name: 'pick', channel: step.channel })
+              : back()
+          }
+        />
+        {step.error ? <ErrorText>{step.error}</ErrorText> : null}
       </Frame>
     )
   }
@@ -362,12 +359,12 @@ function Details({
       title={`Import · ${channel.displayName}`}
       hints={
         task.status === 'idle'
-          ? '↑↓/tab move · enter next/start · esc back'
+          ? '↑↓/tab field · enter next/start · esc back'
           : task.status === 'running'
-            ? 'esc cancel download'
+            ? 'esc cancel'
             : created
               ? 'enter open VOD · esc back'
-              : 'enter edit and retry'
+              : 'enter retry'
       }
     >
       {info.error ? <ErrorText>{info.error}</ErrorText> : null}
@@ -397,7 +394,7 @@ function Details({
                 label: 'YouTube link',
                 placeholder: 'https://youtu.be/…',
               },
-              { key: 'title', label: 'Title' },
+              { key: 'title', label: 'Title', wrap: true },
               { key: 'date', label: 'Stream date', placeholder: 'YYYY-MM-DD' },
             ]}
             values={values}
