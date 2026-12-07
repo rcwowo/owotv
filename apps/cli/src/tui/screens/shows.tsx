@@ -195,7 +195,9 @@ export function Shows() {
   }, [shows.data, filter.filter, multiChannel])
 
   const highlighted = items[cursor]?.value
-  const canDeleteSelected = Boolean(highlighted && canWrite(highlighted.channel))
+  const canDeleteSelected = Boolean(
+    highlighted && canWrite(highlighted.channel),
+  )
 
   const overlay =
     mode.name === 'pickChannel' ? (
@@ -232,7 +234,11 @@ export function Shows() {
               toast.show('Deleted')
             },
             (err) =>
-              setMode({ name: 'delete', show: mode.show, error: errorMessage(err) }),
+              setMode({
+                name: 'delete',
+                show: mode.show,
+                error: errorMessage(err),
+              }),
           )
         }}
         onNo={() => setMode({ name: 'list' })}
@@ -909,9 +915,7 @@ function episodePatch(key: EpisodeField, value: string): UpdateEpisodeInput {
 }
 
 type EpisodeAction =
-  | { type: 'field'; key: EpisodeField }
-  | { type: 'season' }
-  | { type: 'delete' }
+  { type: 'field'; key: EpisodeField } | { type: 'season' } | { type: 'delete' }
 
 type EpisodeMode =
   | { name: 'menu'; error?: string }

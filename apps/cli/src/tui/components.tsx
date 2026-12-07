@@ -106,7 +106,16 @@ function HintList({ hints }: { hints: Hint[] }) {
 }
 
 /** Keys for moving around, as opposed to a screen's own actions. */
-const NAV_KEYS = new Set(['↑↓', '↑↓/tab', '←→', 'enter', 'esc', 'tab', 'type', 'q'])
+const NAV_KEYS = new Set([
+  '↑↓',
+  '↑↓/tab',
+  '←→',
+  'enter',
+  'esc',
+  'tab',
+  'type',
+  'q',
+])
 
 /**
  * The footer: navigation keys on the left, the screen's own actions on the
@@ -267,7 +276,11 @@ export function Frame({
           </box>
         ) : null}
       </box>
-      {overlay ? <box height={1} /> : <HintBar hints={hints ?? ''} root={root} />}
+      {overlay ? (
+        <box height={1} />
+      ) : (
+        <HintBar hints={hints ?? ''} root={root} />
+      )}
       {overlay}
     </box>
   )
@@ -539,11 +552,7 @@ export interface ListItem<T> {
   separator?: boolean
 }
 
-function nearestSelectable<T>(
-  items: ListItem<T>[],
-  from: number,
-  dir: 1 | -1,
-) {
+function nearestSelectable<T>(items: ListItem<T>[], from: number, dir: 1 | -1) {
   const n = items.length
   if (!n) return 0
   const start = Math.max(0, Math.min(n - 1, from))
@@ -623,8 +632,9 @@ export function SelectList<T>({
   )
   const visible = items.slice(start, start + rows)
   const selectableTotal = items.filter((item) => !item.separator).length
-  const selectablePos =
-    items.slice(0, index + 1).filter((item) => !item.separator).length
+  const selectablePos = items
+    .slice(0, index + 1)
+    .filter((item) => !item.separator).length
 
   return (
     <box
@@ -1026,7 +1036,9 @@ export function Form({
                 flexShrink={1}
                 minWidth={0}
                 border={field.multiline ? ['left'] : undefined}
-                borderColor={field.multiline ? (on ? ACCENT : MUTED) : undefined}
+                borderColor={
+                  field.multiline ? (on ? ACCENT : MUTED) : undefined
+                }
                 paddingLeft={field.multiline ? 1 : 0}
               >
                 <TextArea

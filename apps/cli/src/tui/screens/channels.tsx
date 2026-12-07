@@ -563,7 +563,9 @@ export function Channel({ slug }: { slug: string }) {
       <Popup
         title="Social links"
         width={68}
-        hints={mode.busy ? undefined : 'tab field · enter next/save · esc cancel'}
+        hints={
+          mode.busy ? undefined : 'tab field · enter next/save · esc cancel'
+        }
       >
         <Form
           fields={channelPlatforms.map((p) => ({

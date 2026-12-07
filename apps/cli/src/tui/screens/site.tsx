@@ -488,7 +488,9 @@ function ListEditor<T>({
             }}
           />
           {mode.name === 'list' && busy ? <Loading label="Saving" /> : null}
-          {mode.name === 'list' && error ? <ErrorText>{error}</ErrorText> : null}
+          {mode.name === 'list' && error ? (
+            <ErrorText>{error}</ErrorText>
+          ) : null}
         </box>
       ) : (
         <box>
@@ -696,7 +698,9 @@ function HomeEditor({ site, save, onBack }: EditorProps) {
       fromValues={sectionFromValues}
       pickType={{ title: 'Add section', items: pick }}
       formTip={(s) =>
-        s.type === 'text' ? 'Supports **bold** and [links](https://…)' : undefined
+        s.type === 'text'
+          ? 'Supports **bold** and [links](https://…)'
+          : undefined
       }
     />
   )

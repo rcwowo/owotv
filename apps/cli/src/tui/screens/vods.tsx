@@ -81,7 +81,9 @@ export function Vods() {
   }, [vods.data, filter.filter, multiChannel])
 
   const highlighted = items[cursor]?.value
-  const canDeleteSelected = Boolean(highlighted && canWrite(highlighted.channel))
+  const canDeleteSelected = Boolean(
+    highlighted && canWrite(highlighted.channel),
+  )
 
   const overlay = deleting ? (
     <ConfirmPopup
@@ -100,8 +102,7 @@ export function Vods() {
             changed()
             toast.show('Deleted')
           },
-          (err) =>
-            setDeleting({ vod: deleting.vod, error: errorMessage(err) }),
+          (err) => setDeleting({ vod: deleting.vod, error: errorMessage(err) }),
         )
       }}
       onNo={() => setDeleting(undefined)}
@@ -145,7 +146,9 @@ export function Vods() {
               }}
             />
           </box>
-          {width >= 110 && highlighted ? <VodPreview vod={highlighted} /> : null}
+          {width >= 110 && highlighted ? (
+            <VodPreview vod={highlighted} />
+          ) : null}
         </box>
       )}
     </Frame>
