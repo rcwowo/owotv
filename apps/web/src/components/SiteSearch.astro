@@ -1,0 +1,1057 @@
+---
+import { getSite } from '@/lib/site'
+import { Icon } from 'astro-icon/components'
+
+const site = await getSite(Astro.locals)
+---
+
+<div class="site-search" id="site-search">
+  <button
+    type="button"
+    class="search-trigger grid size-9 place-items-center rounded-lg border border-border/60 bg-secondary/40 text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground sm:hidden"
+    data-search-trigger
+    aria-label={`Search ${site.name}`}
+  >
+    <Icon name="lucide:search" class="size-4" />
+  </button>
+
+  <div class="search-panel" data-search-panel>
+    <form
+      action="/search"
+      method="get"
+      role="search"
+      class="search-form group/form"
+      data-search-form
+    >
+      <Icon
+        name="lucide:search"
+        class="size-4 shrink-0 text-muted-foreground transition-colors group-focus-within/form:text-brand"
+      />
+      <input
+        type="search"
+        name="q"
+        id="site-search-input"
+        class="search-input"
+        placeholder={`Search ${site.name}...`}
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        enterkeyhint="search"
+        role="combobox"
+        aria-label={`Search ${site.name}`}
+        aria-expanded="false"
+        aria-controls="site-search-listbox"
+        aria-autocomplete="list"
+        data-search-input
+      />
+      <button
+        type="button"
+        class="search-clear grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+        aria-label="Clear search"
+        data-search-clear
+        hidden
+      >
+        <Icon name="lucide:x" class="size-3.5" />
+      </button>
+      <kbd class="search-kbd" aria-hidden="true" data-search-kbd>
+        /
+      </kbd>
+      <button
+        type="button"
+        class="search-cancel shrink-0 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+        data-search-cancel
+      >
+        Cancel
+      </button>
+    </form>
+
+    <div class="search-popover" data-search-popover hidden>
+      <div
+        id="site-search-listbox"
+        role="listbox"
+        aria-label="Search suggestions"
+        class="p-1.5"
+        data-search-list
+      ></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  import {
+    createIndex,
+    describe,
+    hasQuery,
+    highlight,
+    highlightTerms,
+    isEntity,
+    KIND_LABELS,
+    MONTHS,
+    parseQuery,
+    search,
+    type SearchDoc,
+    type SearchHit,
+    type SearchIndex,
+  } from '@/lib/search/engine'
+  import { forgetSearch, readRecent, rememberSearch } from '@/lib/search/recent'
+  import type { SearchIndexPayload } from '@/pages/search-index.json'
+  import { navigate } from 'astro:transitions/client'
+
+  // ---- Index ----------------------------------------------------------------
+
+  const INDEX_TTL_MS = 10 * 60 * 1000
+  let loaded: {
+    index: SearchIndex
+    payload: SearchIndexPayload
+    at: number
+  } | null = null
+  let loading: Promise<void> | null = null
+  let loadFailed = false
+
+  function loadIndex(): Promise<void> {
+    if (loaded && Date.now() - loaded.at < INDEX_TTL_MS)
+      return Promise.resolve()
+    loading ??= fetch('/search-index.json')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return res.json() as Promise<SearchIndexPayload>
+      })
+      .then((payload) => {
+        loaded = { index: createIndex(payload.docs), payload, at: Date.now() }
+        loadFailed = false
+      })
+      .catch((err) => {
+        console.warn('[search] could not load index', err)
+        loadFailed = true
+      })
+      .finally(() => {
+        loading = null
+      })
+    return loading
+  }
+
+  // ---- DOM helpers -----------------------------------------------------------
+
+  type Child = Node | string | null | undefined | false
+
+  function h<K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    props: Record<string, string> = {},
+    ...children: Child[]
+  ): HTMLElementTagNameMap[K] {
+    const el = document.createElement(tag)
+    for (const [key, value] of Object.entries(props)) {
+      if (key === 'class') el.className = value
+      else el.setAttribute(key, value)
+    }
+    for (const child of children) {
+      // appendChild, not append: Bun's HTMLRewriter types shadow append().
+      if (child)
+        el.appendChild(
+          typeof child === 'string' ? document.createTextNode(child) : child,
+        )
+    }
+    return el
+  }
+
+  // Static Lucide paths. Never built from user or index data.
+  const ICONS = {
+    clock:
+      '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+    enter:
+      '<polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    searchX:
+      '<path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    tv: '<path d="m17 2-5 5-5-5"/><rect width="20" height="15" x="2" y="7" rx="2"/>',
+    gamepad:
+      '<line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/>',
+  } as const
+
+  function icon(name: keyof typeof ICONS, cls = 'size-4') {
+    const span = h('span', {
+      class: `inline-grid shrink-0 ${cls}`,
+      'aria-hidden': 'true',
+    })
+    span.innerHTML = `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`
+    return span
+  }
+
+  function highlighted(text: string, terms: string[]) {
+    const frag = document.createDocumentFragment()
+    for (const seg of highlight(text, terms)) {
+      frag.append(
+        seg.hit
+          ? h(
+              'mark',
+              { class: 'bg-transparent font-semibold text-brand' },
+              seg.text,
+            )
+          : seg.text,
+      )
+    }
+    return frag
+  }
+
+  function img(src: string | undefined, cls: string) {
+    if (!src) return null
+    const el = h('img', {
+      src,
+      alt: '',
+      loading: 'lazy',
+      decoding: 'async',
+      class: cls,
+    })
+    el.addEventListener('error', () => el.remove(), { once: true })
+    return el
+  }
+
+  function thumb(doc: SearchDoc) {
+    switch (doc.kind) {
+      case 'channel':
+        return h(
+          'span',
+          {
+            class:
+              'relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-sm font-bold text-secondary-foreground ring-1 ring-border',
+          },
+          doc.title.slice(0, 1).toUpperCase(),
+          img(doc.image, 'absolute inset-0 size-full object-cover'),
+        )
+      case 'game':
+        return h(
+          'span',
+          {
+            class:
+              'relative grid h-10 w-[1.875rem] shrink-0 place-items-center overflow-hidden rounded-md bg-secondary text-muted-foreground ring-1 ring-border',
+          },
+          icon('gamepad', 'size-3.5'),
+          img(doc.image, 'absolute inset-0 size-full object-cover'),
+        )
+      case 'month': {
+        const d = new Date(doc.at ?? 0)
+        return h(
+          'span',
+          {
+            class:
+              'flex size-10 shrink-0 flex-col items-center justify-center rounded-lg bg-brand/10 leading-none text-brand ring-1 ring-brand/25',
+          },
+          h(
+            'span',
+            { class: 'text-[10px] font-bold uppercase tracking-wide' },
+            MONTHS[d.getUTCMonth()]!.slice(0, 3),
+          ),
+          h(
+            'span',
+            { class: 'mt-0.5 text-[10px] opacity-80' },
+            String(d.getUTCFullYear()),
+          ),
+        )
+      }
+      case 'show':
+      case 'vod':
+      case 'episode': {
+        const small = doc.kind === 'show'
+        return h(
+          'span',
+          {
+            class: `relative grid aspect-video shrink-0 place-items-center overflow-hidden rounded-lg bg-secondary text-muted-foreground ring-1 ring-border ${small ? 'w-[4.5rem]' : 'w-24 sm:w-28'}`,
+          },
+          icon('tv', 'size-4'),
+          img(doc.image, 'absolute inset-0 size-full object-cover'),
+        )
+      }
+    }
+  }
+
+  // ---- Component -------------------------------------------------------------
+
+  const desktop = window.matchMedia('(min-width: 40rem)')
+  let controller: AbortController | null = null
+
+  function init() {
+    controller?.abort()
+    controller = new AbortController()
+    const { signal } = controller
+
+    const root = document.getElementById('site-search')
+    const q = <T extends Element>(sel: string) =>
+      root?.querySelector<T>(sel) ?? null
+    const form = q<HTMLFormElement>('[data-search-form]')
+    const input = q<HTMLInputElement>('[data-search-input]')
+    const popover = q<HTMLElement>('[data-search-popover]')
+    const list = q<HTMLElement>('[data-search-list]')
+    const trigger = q<HTMLButtonElement>('[data-search-trigger]')
+    const cancel = q<HTMLButtonElement>('[data-search-cancel]')
+    const clear = q<HTMLButtonElement>('[data-search-clear]')
+    if (
+      !root ||
+      !form ||
+      !input ||
+      !popover ||
+      !list ||
+      !trigger ||
+      !cancel ||
+      !clear
+    ) {
+      return
+    }
+
+    let active = -1
+    let options: HTMLElement[] = []
+    let renderToken = 0
+
+    const isOpen = () => !popover.hidden
+
+    function open() {
+      if (isOpen()) return
+      popover!.hidden = false
+      root!.classList.add('is-open')
+      input!.setAttribute('aria-expanded', 'true')
+    }
+
+    function close() {
+      // Drop any render waiting on the index so it cannot reopen the list.
+      renderToken++
+      popover!.hidden = true
+      root!.classList.remove('is-open')
+      input!.setAttribute('aria-expanded', 'false')
+      input!.removeAttribute('aria-activedescendant')
+      active = -1
+    }
+
+    function openMobile() {
+      root!.classList.add('is-mobile')
+      document.documentElement.classList.add('search-sheet-open')
+      input!.focus()
+      void update()
+    }
+
+    function closeMobile() {
+      root!.classList.remove('is-mobile')
+      document.documentElement.classList.remove('search-sheet-open')
+    }
+
+    function dismiss({ blur = true, reset = true } = {}) {
+      close()
+      closeMobile()
+      if (reset) {
+        input!.value = ''
+        syncClear()
+      }
+      if (blur) input!.blur()
+    }
+
+    function syncClear() {
+      const empty = !input!.value
+      clear!.hidden = empty
+      root!.classList.toggle('has-value', !empty)
+    }
+
+    function setActive(index: number, scroll = true) {
+      options.forEach((el, i) =>
+        el.setAttribute('aria-selected', String(i === index)),
+      )
+      active = index
+      const el = options[index]
+      if (el) {
+        input!.setAttribute('aria-activedescendant', el.id)
+        if (scroll) el.scrollIntoView({ block: 'nearest' })
+      } else {
+        input!.removeAttribute('aria-activedescendant')
+      }
+    }
+
+    function go(href: string, query?: string) {
+      if (query) rememberSearch(query)
+      dismiss()
+      void navigate(href)
+    }
+
+    function resultsHref(query: string) {
+      return `/search?${new URLSearchParams({ q: query.trim() })}`
+    }
+
+    // ---- Rendering ----
+
+    function option(
+      props: { href?: string; onPick?: () => void; class?: string },
+      ...children: Child[]
+    ) {
+      const index = options.length
+      const el = h(
+        props.href ? 'a' : 'div',
+        {
+          id: `site-search-opt-${index}`,
+          role: 'option',
+          'aria-selected': 'false',
+          class: `search-option flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-foreground outline-none ${props.class ?? ''}`,
+          ...(props.href ? { href: props.href } : {}),
+        },
+        ...children,
+      )
+      el.addEventListener('pointermove', () => {
+        if (active !== index) setActive(index, false)
+      })
+      el.addEventListener('click', (event) => {
+        // Let the browser open links in a new tab or window.
+        const { metaKey, ctrlKey, shiftKey } = event as MouseEvent
+        if (props.href && (metaKey || ctrlKey || shiftKey)) return
+        event.preventDefault()
+        if (props.onPick) props.onPick()
+        else if (props.href) go(props.href, input!.value)
+      })
+      options.push(el)
+      return el
+    }
+
+    function heading(text: string, extra?: Node) {
+      return h(
+        'div',
+        {
+          role: 'presentation',
+          class:
+            'flex items-center justify-between px-2.5 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground',
+        },
+        text,
+        extra,
+      )
+    }
+
+    function hitRow(hit: SearchHit, terms: string[], multiChannel: boolean) {
+      const { doc } = hit
+      const meta = describe(doc, false)
+      const media = !isEntity(doc.kind)
+      const channelChip =
+        multiChannel &&
+        doc.channel &&
+        (doc.kind === 'vod' || doc.kind === 'episode')
+          ? h(
+              'span',
+              {
+                class:
+                  'inline-flex min-w-0 shrink-0 items-center gap-1 text-foreground/80',
+              },
+              doc.channelAvatar
+                ? img(doc.channelAvatar, 'size-3.5 rounded-full object-cover')
+                : null,
+              h('span', { class: 'truncate' }, doc.channel),
+            )
+          : null
+
+      return option(
+        { href: doc.href },
+        thumb(doc),
+        h(
+          'span',
+          { class: 'flex min-w-0 flex-1 flex-col gap-0.5' },
+          h(
+            'span',
+            {
+              class: `search-option-title text-sm font-medium leading-snug ${media ? 'line-clamp-2' : 'truncate'}`,
+            },
+            highlighted(doc.title, terms),
+          ),
+          h(
+            'span',
+            {
+              class:
+                'flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground',
+            },
+            channelChip,
+            channelChip && meta
+              ? h('span', { 'aria-hidden': 'true' }, '·')
+              : null,
+            h('span', { class: 'truncate' }, meta),
+          ),
+        ),
+        isEntity(doc.kind)
+          ? h(
+              'span',
+              {
+                class:
+                  'shrink-0 rounded-pill border border-border bg-secondary/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground',
+              },
+              KIND_LABELS[doc.kind].one,
+            )
+          : null,
+      )
+    }
+
+    function seeAll(query: string, total: number) {
+      return option(
+        {
+          href: resultsHref(query),
+          class: 'search-see-all mt-1 border-t border-border/60 rounded-t-none',
+        },
+        h(
+          'span',
+          {
+            class:
+              'grid size-8 shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground',
+          },
+          icon('search', 'size-4'),
+        ),
+        h(
+          'span',
+          { class: 'min-w-0 flex-1 truncate text-sm' },
+          total > 0
+            ? `See all ${total.toLocaleString('en-US')} results for `
+            : 'Search for ',
+          h('span', { class: 'font-semibold' }, `“${query.trim()}”`),
+        ),
+        h(
+          'kbd',
+          {
+            class:
+              'hidden shrink-0 items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-flex',
+          },
+          icon('enter', 'size-3'),
+        ),
+      )
+    }
+
+    function renderIdle() {
+      const recent = readRecent()
+      const nodes: Node[] = []
+
+      if (recent.length) {
+        nodes.push(heading('Recent searches'))
+        for (const query of recent) {
+          const remove = h(
+            'button',
+            {
+              type: 'button',
+              class:
+                'grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-60 transition hover:bg-background hover:text-foreground hover:opacity-100',
+              'aria-label': `Remove “${query}” from recent searches`,
+              tabindex: '-1',
+            },
+            icon('x', 'size-3.5'),
+          )
+          remove.addEventListener('click', (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            forgetSearch(query)
+            render()
+            input!.focus()
+          })
+          nodes.push(
+            option(
+              {
+                href: resultsHref(query),
+                onPick: () => go(resultsHref(query), query),
+                class: 'py-1.5',
+              },
+              h(
+                'span',
+                {
+                  class:
+                    'grid size-8 shrink-0 place-items-center text-muted-foreground',
+                },
+                icon('clock', 'size-4'),
+              ),
+              h('span', { class: 'min-w-0 flex-1 truncate text-sm' }, query),
+              remove,
+            ),
+          )
+        }
+      }
+
+      return nodes
+    }
+
+    function renderQuery(raw: string) {
+      const nodes: Node[] = []
+      const parsed = parseQuery(raw)
+
+      if (!loaded) {
+        nodes.push(
+          h(
+            'p',
+            { class: 'px-3 py-4 text-sm text-muted-foreground' },
+            loadFailed
+              ? 'Suggestions are unavailable right now.'
+              : 'Loading suggestions…',
+          ),
+        )
+        nodes.push(seeAll(raw, 0))
+        return nodes
+      }
+
+      const { index, payload } = loaded
+      const hits = search(index, parsed)
+      const terms = highlightTerms(parsed)
+
+      if (!hits.length) {
+        nodes.push(
+          h(
+            'div',
+            {
+              class:
+                'flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground',
+            },
+            icon('searchX', 'size-6 opacity-50'),
+            h(
+              'span',
+              {},
+              'Nothing matches ',
+              h(
+                'span',
+                { class: 'font-medium text-foreground' },
+                `“${raw.trim()}”`,
+              ),
+            ),
+            h(
+              'span',
+              { class: 'text-xs' },
+              'Check the spelling or try fewer words.',
+            ),
+          ),
+        )
+        nodes.push(seeAll(raw, 0))
+        return nodes
+      }
+
+      // Pages first when they are strong matches, then videos.
+      const best = hits[0]!.score
+      const entities = hits
+        .filter((hit) => isEntity(hit.doc.kind) && hit.score >= best * 0.6)
+        .slice(0, 3)
+      const videos = hits.filter((hit) => !isEntity(hit.doc.kind))
+      const videoLimit = entities.length ? 5 : 7
+      const shownVideos = videos.slice(0, videoLimit)
+      // A query that only matches pages (e.g. a game name) can show more.
+      const extraEntities =
+        shownVideos.length < 3
+          ? hits
+              .filter(
+                (hit) => isEntity(hit.doc.kind) && !entities.includes(hit),
+              )
+              .slice(0, 6 - entities.length - shownVideos.length)
+          : []
+
+      const pages = [...entities, ...extraEntities]
+      if (pages.length) {
+        nodes.push(heading('Top matches'))
+        for (const hit of pages)
+          nodes.push(hitRow(hit, terms, payload.multiChannel))
+      }
+      if (shownVideos.length) {
+        const kinds = new Set(shownVideos.map((hit) => hit.doc.kind))
+        nodes.push(
+          heading(
+            kinds.size === 1 && kinds.has('episode')
+              ? 'Episodes'
+              : kinds.has('episode')
+                ? 'Videos'
+                : 'VODs',
+            h(
+              'span',
+              { class: 'font-normal normal-case tracking-normal' },
+              `${videos.length.toLocaleString('en-US')} found`,
+            ),
+          ),
+        )
+        for (const hit of shownVideos)
+          nodes.push(hitRow(hit, terms, payload.multiChannel))
+      }
+      nodes.push(seeAll(raw, hits.length))
+      return nodes
+    }
+
+    function render() {
+      const raw = input!.value
+      options = []
+      active = -1
+      input!.removeAttribute('aria-activedescendant')
+      const nodes = raw.trim() ? renderQuery(raw) : renderIdle()
+      list!.replaceChildren(...nodes)
+      if (raw.trim() && !hasQuery(parseQuery(raw)) && options.length) {
+        // Filters only: nothing to rank, so point Enter at the results page.
+        setActive(options.length - 1, false)
+      }
+      if (nodes.length) open()
+      else close()
+    }
+
+    async function update() {
+      render()
+      const token = ++renderToken
+      if (!loaded || Date.now() - loaded.at >= INDEX_TTL_MS) {
+        await loadIndex()
+        if (
+          !signal.aborted &&
+          token === renderToken &&
+          (document.activeElement === input ||
+            root!.classList.contains('is-mobile'))
+        ) {
+          render()
+        }
+      }
+    }
+
+    // ---- Events ----
+
+    input.addEventListener('focus', () => void update(), { signal })
+    input.addEventListener(
+      'input',
+      () => {
+        syncClear()
+        void update()
+      },
+      { signal },
+    )
+    root.addEventListener('pointerenter', () => void loadIndex(), {
+      signal,
+      once: true,
+    })
+
+    input.addEventListener(
+      'keydown',
+      (event) => {
+        const count = options.length
+        switch (event.key) {
+          case 'ArrowDown':
+            event.preventDefault()
+            if (!isOpen()) return void update()
+            if (count) setActive(active < count - 1 ? active + 1 : 0)
+            break
+          case 'ArrowUp':
+            event.preventDefault()
+            if (!isOpen()) return void update()
+            if (count) setActive(active > 0 ? active - 1 : count - 1)
+            break
+          case 'Home':
+          case 'End':
+            if (!isOpen() || !count || !event.ctrlKey) return
+            event.preventDefault()
+            setActive(event.key === 'Home' ? 0 : count - 1)
+            break
+          case 'Enter':
+            if (event.isComposing) return
+            if (isOpen() && active >= 0 && options[active]) {
+              event.preventDefault()
+              options[active]!.click()
+            }
+            // Otherwise the form submits to the results page.
+            break
+          case 'Escape':
+            event.preventDefault()
+            if (isOpen() && input!.value) {
+              input!.value = ''
+              syncClear()
+              render()
+            } else {
+              dismiss()
+            }
+            break
+          case 'Tab':
+            close()
+            break
+        }
+      },
+      { signal },
+    )
+
+    form.addEventListener(
+      'submit',
+      (event) => {
+        const query = input!.value.trim()
+        if (!query) {
+          event.preventDefault()
+          return
+        }
+        event.preventDefault()
+        go(resultsHref(query), query)
+      },
+      { signal },
+    )
+
+    clear.addEventListener(
+      'click',
+      () => {
+        input!.value = ''
+        syncClear()
+        input!.focus()
+        render()
+      },
+      { signal },
+    )
+
+    trigger.addEventListener('click', openMobile, { signal })
+    cancel.addEventListener('click', () => dismiss(), { signal })
+
+    // Keep focus in the box when pressing on a suggestion.
+    popover.addEventListener('pointerdown', (event) => event.preventDefault(), {
+      signal,
+    })
+
+    document.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (!root!.contains(event.target as Node)) {
+          if (isOpen()) close()
+          if (root!.classList.contains('is-mobile')) closeMobile()
+        }
+      },
+      { signal },
+    )
+
+    input.addEventListener(
+      'blur',
+      () => {
+        // Desktop: close when focus leaves (e.g. Tab). The sheet stays open on
+        // mobile until cancelled, as the keyboard dismissing blurs the input.
+        if (desktop.matches)
+          setTimeout(() => {
+            if (!signal.aborted && !root!.contains(document.activeElement))
+              close()
+          }, 0)
+      },
+      { signal },
+    )
+
+    desktop.addEventListener(
+      'change',
+      (event) => {
+        if (event.matches) closeMobile()
+      },
+      { signal },
+    )
+
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        const target = event.target as HTMLElement | null
+        const typing =
+          !!target &&
+          (target.isContentEditable ||
+            /^(input|textarea|select)$/i.test(target.tagName))
+        const shortcut =
+          (event.key === '/' && !typing) ||
+          (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey))
+        if (!shortcut) return
+        event.preventDefault()
+        if (desktop.matches) {
+          input!.focus()
+          input!.select()
+        } else {
+          openMobile()
+        }
+      },
+      { signal },
+    )
+
+    dismiss({ blur: false })
+  }
+
+  init()
+  document.addEventListener('astro:page-load', init)
+</script>
+
+<style>
+  .site-search {
+    position: relative;
+  }
+
+  .search-panel {
+    display: none;
+  }
+
+  .search-form {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 2.25rem;
+    padding: 0 0.5rem 0 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+    border-radius: calc(var(--radius) * 1.25);
+    background-color: color-mix(in oklab, var(--secondary) 40%, transparent);
+    transition:
+      border-color 0.2s ease,
+      background-color 0.2s ease,
+      box-shadow 0.2s ease,
+      width 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .search-form:focus-within {
+    border-color: color-mix(in oklab, var(--ring) 55%, transparent);
+    background-color: color-mix(in oklab, var(--secondary) 70%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 15%, transparent);
+  }
+
+  .search-input {
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    background: transparent;
+    outline: none;
+    font-size: 0.875rem;
+    color: var(--foreground);
+  }
+
+  .search-input::placeholder {
+    color: var(--muted-foreground);
+  }
+
+  .search-input::-webkit-search-cancel-button {
+    appearance: none;
+  }
+
+  .search-kbd {
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) * 0.6);
+    background-color: var(--background);
+    padding: 0.05rem 0.4rem;
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    color: var(--muted-foreground);
+  }
+
+  .site-search.has-value .search-kbd,
+  .search-form:focus-within .search-kbd {
+    display: none;
+  }
+
+  .search-cancel {
+    display: none;
+  }
+
+  .search-popover {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .search-popover[hidden] {
+    display: none;
+  }
+
+  .search-popover :global(.search-option[aria-selected='true']) {
+    background-color: var(--secondary);
+  }
+
+  .search-popover
+    :global(.search-option[aria-selected='true'] .search-option-title) {
+    color: var(--brand);
+  }
+
+  .search-popover :global(.search-see-all[aria-selected='true']) {
+    background-color: color-mix(in oklab, var(--brand) 10%, transparent);
+  }
+
+  /* Desktop: inline box with a dropdown. */
+  @media (width >= 40rem) {
+    .search-panel {
+      display: block;
+    }
+
+    /* Just enough for the placeholder and the shortcut hint. */
+    .search-form {
+      width: 11.75rem;
+    }
+
+    .search-form:focus-within,
+    .site-search.is-open .search-form {
+      width: 17rem;
+    }
+
+    .search-popover {
+      position: absolute;
+      top: calc(100% + 0.5rem);
+      right: 0;
+      z-index: 60;
+      width: min(32rem, calc(100vw - 2rem));
+      max-height: min(36rem, calc(100dvh - 5rem));
+      border: 1px solid var(--border);
+      border-radius: calc(var(--radius) * 2);
+      background-color: var(--popover);
+      box-shadow:
+        0 24px 64px rgb(0 0 0 / 0.55),
+        0 4px 14px rgb(0 0 0 / 0.3);
+      animation: search-pop 0.16s ease-out;
+    }
+  }
+
+  /* Mobile: a full-screen sheet. The header has a backdrop filter, which makes
+     it the containing block for fixed children, so size against the viewport
+     explicitly instead of using inset. */
+  @media (width < 40rem) {
+    .site-search.is-mobile .search-panel {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 300;
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100dvh;
+      background-color: var(--background);
+      animation: search-sheet 0.18s ease-out;
+    }
+
+    .site-search.is-mobile .search-form {
+      margin: 0.6rem 0.75rem;
+      height: 2.75rem;
+    }
+
+    .site-search.is-mobile .search-input {
+      font-size: 1rem;
+    }
+
+    .site-search.is-mobile .search-kbd {
+      display: none;
+    }
+
+    .site-search.is-mobile .search-cancel {
+      display: block;
+      padding-left: 0.25rem;
+    }
+
+    .search-popover {
+      flex: 1;
+      border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+  }
+
+  :global(html.search-sheet-open) {
+    overflow: hidden;
+  }
+
+  :global(html[data-header-overlay]) .search-form {
+    border-color: color-mix(in oklab, var(--border) 50%, transparent);
+    background-color: color-mix(in oklab, var(--secondary) 45%, transparent);
+  }
+
+  :global(html[data-header-overlay]) .search-trigger {
+    border-color: color-mix(in oklab, var(--border) 50%, transparent);
+    background-color: color-mix(in oklab, var(--secondary) 45%, transparent);
+    color: color-mix(in oklab, var(--foreground) 75%, transparent);
+  }
+
+  @keyframes search-pop {
+    from {
+      opacity: 0;
+      transform: translateY(-0.3rem) scale(0.985);
+    }
+  }
+
+  @keyframes search-sheet {
+    from {
+      opacity: 0;
+      transform: translateY(0.75rem);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .search-popover,
+    .site-search.is-mobile .search-panel {
+      animation: none;
+    }
+  }
+</style>

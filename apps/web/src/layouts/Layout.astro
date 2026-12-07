@@ -1,0 +1,51 @@
+---
+import Footer from '@/components/Footer.astro'
+import Head from '@/components/Head.astro'
+import Header from '@/components/Header.astro'
+import { cn } from '@/lib/utils'
+import { getSite } from '@/lib/site'
+
+type Props = {
+  title: string
+  description: string
+  image?: string
+  className?: string
+  headerOverlay?: boolean
+  noindex?: boolean
+}
+
+const {
+  title,
+  description,
+  image,
+  className,
+  headerOverlay = false,
+  noindex = false,
+} = Astro.props
+const site = await getSite(Astro.locals)
+---
+
+<!doctype html>
+<html lang="en" data-header-overlay={headerOverlay ? '' : undefined}>
+  <head>
+    <Head
+      title={`${title} - ${site.name}`}
+      description={description}
+      image={image}
+      noindex={noindex}
+    />
+  </head>
+  <body>
+    <div
+      class={cn('box-border flex flex-col font-sans antialiased', className)}
+    >
+      <Header />
+      {/* At least a viewport tall, so the footer always starts below the fold.
+          `lvh` keeps that true when mobile browser bars collapse. */}
+      <main transition:animate="fade" class="min-h-lvh">
+        <slot />
+      </main>
+      <Footer />
+    </div>
+  </body>
+</html>

@@ -1,0 +1,495 @@
+---
+import EntityResult from '@/components/search/EntityResult.astro'
+import SearchBox from '@/components/search/SearchBox.astro'
+import VideoResult from '@/components/search/VideoResult.astro'
+import Layout from '@/layouts/Layout.astro'
+import { loadSearchCorpus } from '@/lib/search/corpus'
+import {
+  createIndex,
+  DOC_KINDS,
+  hasQuery,
+  highlightTerms,
+  isDated,
+  isEntity,
+  liftFilters,
+  matchesFilters,
+  parseKind,
+  parseQuery,
+  plural,
+  resolveFilters,
+  search,
+  type DocKind,
+  type SearchFilters,
+  type SearchHit,
+  type SortOrder,
+} from '@/lib/search/engine'
+import { cn } from '@/lib/utils'
+import { Icon } from 'astro-icon/components'
+
+const PAGE_SIZE = 24
+const MAX_QUERY_LENGTH = 200
+const TOP_MATCHES = 6
+
+// ---- Read the URL ----------------------------------------------------------
+
+const params = Astro.url.searchParams
+const typed = (params.get('q') ?? '').trim().slice(0, MAX_QUERY_LENGTH)
+// Every search needs a query; without one there is nothing to show here.
+if (!typed) return Astro.redirect('/')
+
+const corpus = await loadSearchCorpus()
+const index = createIndex(corpus.docs)
+// Operators typed into the box show up as filters instead.
+const lifted = liftFilters(index, typed)
+const q = lifted.text
+
+const kind = lifted.type ?? parseKind(params.get('type') ?? '')
+const channel = lifted.channel ?? (params.get('channel')?.trim() || undefined)
+const game = lifted.game ?? (params.get('game')?.trim() || undefined)
+const yearParam = Number(params.get('year'))
+const year =
+  lifted.year ??
+  (Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= 2099
+    ? yearParam
+    : undefined)
+const sortParam = params.get('sort')
+const sort: SortOrder =
+  sortParam === 'newest' || sortParam === 'oldest' ? sortParam : 'relevance'
+const pageParam = Number(params.get('page') ?? '1')
+const requestedPage =
+  Number.isInteger(pageParam) && pageParam >= 1 ? pageParam : 1
+
+type State = {
+  q: string
+  type?: DocKind
+  channel?: string
+  game?: string
+  year?: number
+  sort: SortOrder
+  page: number
+}
+const state: State = { q, type: kind, channel, game, year, sort, page: 1 }
+
+/** A link to this page with some parameters changed. Resets to page 1. */
+function href(changes: Partial<State> = {}) {
+  const next = { ...state, page: 1, ...changes }
+  const out = new URLSearchParams()
+  out.set('q', next.q)
+  if (next.type) out.set('type', next.type)
+  if (next.channel) out.set('channel', next.channel)
+  if (next.game) out.set('game', next.game)
+  if (next.year) out.set('year', String(next.year))
+  if (next.sort !== 'relevance') out.set('sort', next.sort)
+  if (next.page > 1) out.set('page', String(next.page))
+  return `/search?${out}`
+}
+
+// ---- Search ----------------------------------------------------------------
+
+const parsed = parseQuery(q)
+const terms = highlightTerms(parsed)
+const multiChannel = corpus.multiChannel
+
+const facets = {
+  kinds: { kinds: kind ? [kind] : undefined },
+  channel: resolveFilters(index, { channel }),
+  game: resolveFilters(index, { game }),
+  year: { year },
+} satisfies Record<string, SearchFilters>
+type Facet = keyof typeof facets
+const hasFilters = !!(kind || channel || game || year)
+
+// With nothing to rank, "Best match" means newest first.
+const effectiveSort: SortOrder =
+  sort === 'relevance' && !hasQuery(parsed) ? 'newest' : sort
+const all = search(index, parsed, { sort: effectiveSort })
+/** Results with every page filter applied, except optionally one. */
+const narrowed = (except?: Facet) => {
+  const filters: SearchFilters = Object.assign(
+    {},
+    ...Object.entries(facets)
+      .filter(([name]) => name !== except)
+      .map(([, f]) => f),
+  )
+  return all.filter((hit) => matchesFilters(hit.doc, filters))
+}
+const results = narrowed()
+
+// Facet counts ignore their own filter, so the other choices stay visible.
+const kindCounts = new Map<DocKind, number>()
+for (const hit of narrowed('kinds'))
+  kindCounts.set(hit.doc.kind, (kindCounts.get(hit.doc.kind) ?? 0) + 1)
+
+function tally(
+  hits: SearchHit[],
+  key: (hit: SearchHit) => [string, string] | undefined,
+) {
+  const counts = new Map<string, { label: string; count: number }>()
+  for (const hit of hits) {
+    const entry = key(hit)
+    if (!entry) continue
+    const [value, label] = entry
+    const current = counts.get(value)
+    if (current) current.count++
+    else counts.set(value, { label, count: 1 })
+  }
+  return [...counts]
+    .map(([value, { label, count }]) => ({ value, label, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+}
+
+const channelOptions = multiChannel
+  ? tally(narrowed('channel'), ({ doc }) =>
+      doc.kind === 'channel'
+        ? [doc.id, doc.title]
+        : doc.channelSlug && doc.channel
+          ? [doc.channelSlug, doc.channel]
+          : undefined,
+    )
+  : []
+const gameOptions = tally(narrowed('game'), ({ doc }) =>
+  doc.kind === 'game'
+    ? [doc.id, doc.title]
+    : doc.gameSlug && doc.game
+      ? [doc.gameSlug, doc.game]
+      : undefined,
+)
+const yearOptions = tally(narrowed('year'), ({ doc }) =>
+  isDated(doc)
+    ? [
+        String(new Date(doc.at).getUTCFullYear()),
+        String(new Date(doc.at).getUTCFullYear()),
+      ]
+    : undefined,
+).sort((a, b) => Number(b.value) - Number(a.value))
+
+// Keep a selected value listed even when it no longer has results.
+const ensure = (
+  options: { value: string; label: string; count: number }[],
+  value: string | undefined,
+) =>
+  value && !options.some((o) => o.value === value)
+    ? [{ value, label: value, count: 0 }, ...options]
+    : options
+
+// ---- Layout of the results -------------------------------------------------
+
+const videos = results.filter((hit) => !isEntity(hit.doc.kind))
+const entities = results.filter((hit) => isEntity(hit.doc.kind))
+
+// "All": strong page matches up top, videos below. When only pages match,
+// list those instead.
+const showStrip = !kind && videos.length > 0 && entities.length > 0
+const strip = showStrip
+  ? (sort === 'relevance'
+      ? entities
+      : [...entities].sort((a, b) => b.score - a.score)
+    ).slice(0, TOP_MATCHES)
+  : []
+const list = kind ? results : videos.length ? videos : entities
+const listIsEntities = list.length > 0 && isEntity(list[0]!.doc.kind)
+
+const lastPage = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+const page = Math.min(requestedPage, lastPage)
+const pageItems = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+function pageWindow(current: number, last: number): (number | '…')[] {
+  const pages = new Set([1, last, current - 1, current, current + 1])
+  const sorted = [...pages]
+    .filter((p) => p >= 1 && p <= last)
+    .sort((a, b) => a - b)
+  const out: (number | '…')[] = []
+  for (const p of sorted) {
+    const prev = out[out.length - 1]
+    if (typeof prev === 'number' && p - prev > 1) out.push('…')
+    out.push(p)
+  }
+  return out
+}
+
+// ---- Search box -------------------------------------------------------------
+
+const popularGames = corpus.docs
+  .filter((doc) => doc.kind === 'game')
+  .sort((a, b) => (b.count ?? 0) - (a.count ?? 0))
+  .slice(0, 5)
+const visibleKinds = DOC_KINDS.filter(
+  (k) =>
+    (k !== 'channel' || multiChannel) &&
+    ((kindCounts.get(k) ?? 0) > 0 || k === kind),
+)
+
+const tabs = [undefined, ...visibleKinds].map((k) => ({
+  kind: k,
+  count: k
+    ? (kindCounts.get(k) ?? 0)
+    : [...kindCounts.values()].reduce((a, b) => a + b, 0),
+  href: href({ type: k }),
+  selected: k === kind,
+}))
+
+/** The listed value a filter in the URL stands for ("ELDEN-RING"). */
+const listed = (options: { value: string }[], value: string | undefined) =>
+  options.find((o) => o.value === value?.toLowerCase())?.value ?? value
+const channelValue = listed(channelOptions, channel)
+const gameValue = listed(gameOptions, game)
+const yearValue = year ? String(year) : undefined
+const ranked = hasQuery(parsed)
+
+const filters = [
+  {
+    id: 'channel',
+    label: 'Channel',
+    anyLabel: 'Any channel',
+    value: channelValue,
+    options: ensure(channelOptions, channelValue),
+    hrefFor: (v: string | undefined) => href({ channel: v }),
+  },
+  {
+    id: 'game',
+    label: 'Game',
+    anyLabel: 'Any game',
+    value: gameValue,
+    options: ensure(gameOptions, gameValue),
+    hrefFor: (v: string | undefined) => href({ game: v }),
+  },
+  {
+    id: 'year',
+    label: 'Year',
+    anyLabel: 'Any year',
+    value: yearValue,
+    options: ensure(yearOptions, yearValue),
+    hrefFor: (v: string | undefined) =>
+      href({ year: v ? Number(v) : undefined }),
+  },
+  {
+    id: 'sort',
+    label: 'Sort',
+    anyLabel: ranked ? 'Best match' : 'Newest first',
+    value:
+      sort === 'relevance' || (!ranked && sort === 'newest') ? undefined : sort,
+    options: [
+      ...(ranked ? [{ value: 'newest', label: 'Newest first' }] : []),
+      { value: 'oldest', label: 'Oldest first' },
+    ],
+    hrefFor: (v: string | undefined) =>
+      href({ sort: v === 'newest' || v === 'oldest' ? v : 'relevance' }),
+  },
+]
+const clearHref = href({
+  type: undefined,
+  channel: undefined,
+  game: undefined,
+  year: undefined,
+  sort: 'relevance',
+})
+---
+
+<Layout
+  title={`Search: ${typed}`}
+  description="Search the archive by title, game, channel or date."
+  noindex
+>
+  <div class="mx-auto w-full max-w-(--breakpoint-xl) px-4 pb-16 sm:px-6 lg:px-8">
+    <h1 class="sr-only">Search results for “{q}”</h1>
+    <section class="pt-6 pb-6">
+      <SearchBox
+        q={q}
+        maxLength={MAX_QUERY_LENGTH}
+        hidden={{
+          type: kind,
+          channel,
+          game,
+          year: yearValue,
+          sort: sort === 'relevance' ? undefined : sort,
+        }}
+        tabs={tabs}
+        filters={filters}
+        clearHref={clearHref}
+      />
+    </section>
+
+    {results.length === 0 ? (
+      <div class="flex flex-col items-center rounded-2xl border border-dashed border-border px-6 py-16 text-center">
+        <span class="mb-4 grid size-14 place-items-center rounded-2xl bg-secondary text-muted-foreground">
+          <Icon name="lucide:search-x" class="size-6" />
+        </span>
+        <h2 class="mb-1 text-lg font-semibold">No results for “{q}”</h2>
+        <p class="mb-6 max-w-md text-sm text-muted-foreground">
+          {hasFilters
+            ? 'Nothing matches with these filters. Try removing some.'
+            : 'Check the spelling, use fewer words, or try a game or month instead.'}
+        </p>
+        {hasFilters ? (
+          <a
+            href={clearHref}
+            class="rounded-lg bg-secondary px-4 py-2 text-sm font-medium transition-colors hover:bg-secondary/70"
+          >
+            Clear filters
+          </a>
+        ) : (
+          popularGames.length > 0 && (
+            <div class="flex flex-wrap justify-center gap-2">
+              {popularGames.map((doc) => (
+                <a
+                  href={`/search?${new URLSearchParams({ q: doc.title })}`}
+                  class="rounded-pill border border-border bg-secondary/40 px-3 py-1 text-sm transition-colors hover:border-brand/40 hover:bg-brand/10"
+                >
+                  {doc.title}
+                </a>
+              ))}
+            </div>
+          )
+        )}
+      </div>
+    ) : (
+      <div class="space-y-10">
+        <p class="text-sm text-muted-foreground" aria-live="polite">
+          <span class="font-semibold text-foreground tabular-nums">
+            {results.length.toLocaleString('en-US')}
+          </span>
+          {results.length === 1 ? ' result' : ' results'} for{' '}
+          <span class="text-foreground">“{q}”</span>
+          {lastPage > 1 && (
+            <>
+              {' '}
+              · page {page} of {lastPage}
+            </>
+          )}
+        </p>
+
+        {showStrip && page === 1 && (
+          <section>
+            <h2 class="mb-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              Top matches
+            </h2>
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {strip.map((hit) => (
+                <EntityResult
+                  doc={hit.doc}
+                  terms={terms}
+                  showChannel={multiChannel}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section>
+          {showStrip && (
+            <h2 class="mb-4 flex items-baseline gap-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              Videos
+              <span class="font-normal tracking-normal normal-case">
+                {plural(videos.length, 'result')}
+              </span>
+            </h2>
+          )}
+          {listIsEntities ? (
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {pageItems.map((hit) => (
+                <EntityResult
+                  doc={hit.doc}
+                  terms={terms}
+                  showChannel={multiChannel}
+                />
+              ))}
+            </div>
+          ) : (
+            <div class="grid gap-x-5 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+              {pageItems.map((hit) =>
+                isEntity(hit.doc.kind) ? (
+                  <EntityResult
+                    doc={hit.doc}
+                    terms={terms}
+                    showChannel={multiChannel}
+                  />
+                ) : (
+                  <VideoResult
+                    doc={hit.doc}
+                    terms={terms}
+                    showChannel={multiChannel}
+                    hasChat={
+                      hit.doc.kind === 'vod' &&
+                      !!corpus.vods.get(hit.doc.id)?.hasChat
+                    }
+                  />
+                ),
+              )}
+            </div>
+          )}
+        </section>
+
+        {lastPage > 1 && (
+          <nav
+            aria-label="Pagination"
+            class="flex items-center justify-center gap-1 pt-2"
+          >
+            <a
+              href={href({ page: page - 1 })}
+              class={cn(
+                'page-link',
+                page === 1 && 'pointer-events-none opacity-40',
+              )}
+              aria-disabled={page === 1 ? 'true' : undefined}
+              aria-label="Previous page"
+            >
+              <Icon name="lucide:chevron-left" class="size-4" />
+            </a>
+            {pageWindow(page, lastPage).map((p) =>
+              p === '…' ? (
+                <span class="px-2 text-muted-foreground">…</span>
+              ) : (
+                <a
+                  href={href({ page: p })}
+                  class={cn('page-link', p === page && 'is-current')}
+                  aria-current={p === page ? 'page' : undefined}
+                >
+                  {p}
+                </a>
+              ),
+            )}
+            <a
+              href={href({ page: page + 1 })}
+              class={cn(
+                'page-link',
+                page === lastPage && 'pointer-events-none opacity-40',
+              )}
+              aria-disabled={page === lastPage ? 'true' : undefined}
+              aria-label="Next page"
+            >
+              <Icon name="lucide:chevron-right" class="size-4" />
+            </a>
+          </nav>
+        )}
+      </div>
+    )}
+  </div>
+</Layout>
+
+<style>
+  .page-link {
+    display: inline-grid;
+    min-width: 2.25rem;
+    height: 2.25rem;
+    place-items: center;
+    border-radius: var(--radius);
+    padding: 0 0.5rem;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .page-link:hover {
+    background-color: var(--secondary);
+    color: var(--foreground);
+  }
+
+  .page-link.is-current {
+    background-color: color-mix(in oklab, var(--brand) 15%, transparent);
+    color: var(--brand);
+    font-weight: 600;
+  }
+</style>

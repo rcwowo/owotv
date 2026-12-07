@@ -1,0 +1,25 @@
+{
+  "name": "@owotv/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-ffi --disable-warning=ExperimentalWarning bin/owotv.js",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@opentui/core": "0.9.13",
+    "@opentui/react": "0.9.13",
+    "@owotv/core": "workspace:*",
+    "@owotv/db": "workspace:*",
+    "@owotv/shared": "workspace:*",
+    "jsonc-parser": "^3.3.1",
+    "react": "^19.3.1",
+    "tsx": "^4.23.15",
+    "wrangler": "^4.160.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.0"
+  }
+}

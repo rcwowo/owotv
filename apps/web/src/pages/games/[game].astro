@@ -1,0 +1,124 @@
+---
+import Breadcrumbs from '@/components/Breadcrumbs.astro'
+import Container from '@/components/Container.astro'
+import EmptyState from '@/components/EmptyState.astro'
+import InfiniteFeed from '@/components/InfiniteFeed.astro'
+import FilterBar from '@/components/search/FilterBar.astro'
+import VodCard from '@/components/vods/VodCard.astro'
+import Layout from '@/layouts/Layout.astro'
+import { isMultiChannel } from '@/lib/channels'
+import {
+  countVods,
+  countVodsByChannel,
+  countVodsByYear,
+  getGame,
+  listVods,
+} from '@/lib/data'
+import {
+  VODS_PAGE_SIZE,
+  isVodListFiltered,
+  readPage,
+  readVodListState,
+  vodListFilter,
+  vodListMenus,
+  vodListSearch,
+  yearRange,
+  type VodListState,
+} from '@/lib/listing'
+
+const gameSlug = Astro.params.game ?? ''
+const params = Astro.url.searchParams
+// The path already picks the game.
+const state: VodListState = { ...readVodListState(params), game: undefined }
+const page = readPage(params)
+const filtered = isVodListFiltered(state)
+const base = `/games/${gameSlug}`
+const href = (next: VodListState, p?: number) =>
+  `${base}${vodListSearch(next, p)}`
+const filter = { ...vodListFilter(state), gameSlug }
+
+const [gameRow, allCount, multiChannel] = await Promise.all([
+  getGame(gameSlug),
+  countVods({ gameSlug }),
+  isMultiChannel(),
+])
+if (!gameRow || allCount === 0) return new Response(null, { status: 404 })
+
+const [rows, total, channels, years] = await Promise.all([
+  listVods(filter, { limit: page * VODS_PAGE_SIZE + 1, order: state.sort }),
+  filtered ? countVods(filter) : allCount,
+  // Each menu's counts ignore its own filter, so the other choices stay.
+  multiChannel
+    ? countVodsByChannel({ gameSlug, ...yearRange(state.year) })
+    : undefined,
+  countVodsByYear({ gameSlug, channelSlug: state.channel }),
+])
+const hasMore = rows.length > page * VODS_PAGE_SIZE
+const vods = rows.slice(0, page * VODS_PAGE_SIZE)
+const showChannel = multiChannel && !state.channel
+
+const game = gameRow.name
+const coverUrl = gameRow.coverUrl ?? ''
+const filters = vodListMenus(state, href, { channels, years })
+const changed = filtered || state.sort !== 'newest'
+const plural = (n: number) =>
+  `${n.toLocaleString('en-US')} stream${n === 1 ? '' : 's'}`
+const summary = filtered
+  ? `${total.toLocaleString('en-US')} of ${plural(allCount)}`
+  : plural(allCount)
+---
+
+<Layout
+  title={`${game} VODs`}
+  description={`Archive of Twitch streams playing ${game}`}
+  image={coverUrl}
+  noindex={changed || page > 1}
+>
+  <Container>
+    <div class="py-4">
+      <Breadcrumbs
+        items={[
+          { href: '/games', label: 'Games', icon: 'lucide:gamepad-2' },
+          { label: game, icon: 'lucide:gamepad' },
+        ]}
+      />
+    </div>
+    <div class="mb-6 flex flex-row items-center">
+      {coverUrl && (
+        <img
+          src={coverUrl}
+          alt=""
+          class="mr-4 aspect-3/4 max-h-32 rounded-xl object-cover"
+        />
+      )}
+      <div class="flex flex-col">
+        <h1 class="flex items-center text-4xl font-bold">{game}</h1>
+        <p class="text-muted-foreground">{summary}</p>
+      </div>
+    </div>
+    <FilterBar
+      filters={filters}
+      clearHref={changed ? base : undefined}
+      class="mb-6"
+    />
+  </Container>
+
+  <Container class="pb-12">
+    {vods.length > 0 ? (
+      <InfiniteFeed
+        src={`/feeds/vods${vodListSearch({ ...state, game: gameSlug })}`}
+        page={page}
+        hasMore={hasMore}
+        nextHref={href(state, page + 1)}
+        noun="VODs"
+        class="gap-4 md:grid-cols-2 lg:grid-cols-3"
+      >
+        {vods.map((vod) => (
+          <VodCard vod={vod} showChannel={showChannel} />
+        ))}
+      </InfiniteFeed>
+    ) : (
+      <EmptyState message="No VODs match these filters." clearHref={base} />
+    )}
+  </Container>
+</Layout>

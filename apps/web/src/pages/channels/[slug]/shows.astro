@@ -1,0 +1,73 @@
+---
+import ChannelHero from '@/components/channels/ChannelHero.astro'
+import Container from '@/components/Container.astro'
+import ShowCard from '@/components/shows/ShowCard.astro'
+import Layout from '@/layouts/Layout.astro'
+import { channelPath, getChannelForPage } from '@/lib/channels'
+import { countVods, listVods } from '@/lib/data'
+import {
+  readShowListState,
+  showListMenus,
+  showListSearch,
+  type ShowListState,
+} from '@/lib/listing'
+import { getShows, sortShows } from '@/lib/shows'
+
+const found = await getChannelForPage(Astro.params.slug ?? '')
+if (!found) return new Response(null, { status: 404 })
+const { channel, redirect } = found
+if (redirect)
+  return Astro.redirect(
+    `${channelPath(redirect)}/shows${Astro.url.search}`,
+    301,
+  )
+
+const [shows, vodCount, [latest]] = await Promise.all([
+  getShows({ channelId: channel.id }),
+  countVods({ channelId: channel.id }),
+  listVods({ channelId: channel.id }, { limit: 1 }),
+])
+
+// The path already picks the channel.
+const state: ShowListState = {
+  ...readShowListState(Astro.url.searchParams),
+  channel: undefined,
+}
+const sorted = sortShows(shows, state.sort)
+const base = `${channelPath(channel.slug)}/shows`
+const filters = showListMenus(state, (next) => `${base}${showListSearch(next)}`)
+const changed = state.sort !== 'featured'
+---
+
+<Layout
+  title={`${channel.displayName} Shows`}
+  description={`Shows from ${channel.displayName}`}
+  image={channel.bannerUrl ?? channel.avatarUrl ?? latest?.thumbnailUrl}
+  headerOverlay
+  noindex={changed}
+  className="gap-y-0"
+>
+  <ChannelHero
+    channel={channel}
+    tab="shows"
+    vodCount={vodCount}
+    showCount={shows.length}
+    fallbackImage={latest?.thumbnailUrl}
+    filters={shows.length > 1 ? filters : []}
+    clearHref={changed ? base : undefined}
+  />
+
+  <Container class="py-8">
+    {shows.length > 0 ? (
+      <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {sorted.map((show) => (
+          <ShowCard show={show} />
+        ))}
+      </div>
+    ) : (
+      <p class="py-16 text-center text-muted-foreground">
+        {channel.displayName} doesn’t have any shows yet.
+      </p>
+    )}
+  </Container>
+</Layout>

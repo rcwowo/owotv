@@ -1,0 +1,35 @@
+---
+/**
+ * One page of the games list, for infinite scroll. Takes the same query as
+ * /games, plus `page`.
+ */
+import GameCard from '@/components/vods/GameCard.astro'
+import { listGames } from '@/lib/data'
+import {
+  GAMES_PAGE_SIZE,
+  gameListFilter,
+  readGameListState,
+  readPage,
+} from '@/lib/listing'
+
+export const partial = true
+
+const params = Astro.url.searchParams
+const state = readGameListState(params)
+const page = readPage(params, Infinity)
+const rows = await listGames(gameListFilter(state), {
+  limit: GAMES_PAGE_SIZE + 1,
+  offset: (page - 1) * GAMES_PAGE_SIZE,
+  order: state.sort,
+})
+const hasMore = rows.length > GAMES_PAGE_SIZE
+const games = rows.slice(0, GAMES_PAGE_SIZE)
+
+Astro.response.headers.set('X-Robots-Tag', 'noindex')
+---
+
+<div data-feed-page data-more={hasMore || undefined}>
+  {games.map((game) => (
+    <GameCard game={game} sort={state.sort} />
+  ))}
+</div>

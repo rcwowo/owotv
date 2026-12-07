@@ -1,0 +1,136 @@
+---
+import '../styles/global.css'
+
+import { getSite } from '@/lib/site'
+import { ClientRouter } from 'astro:transitions'
+
+interface Props {
+  title: string
+  description: string
+  image?: string
+  /** Keep the page out of search engines, e.g. search results. */
+  noindex?: boolean
+}
+
+const site = await getSite(Astro.locals)
+const canonicalURL = new URL(Astro.url.pathname, Astro.url.origin)
+
+const {
+  title,
+  description,
+  image = site.socialImage,
+  noindex = false,
+} = Astro.props
+---
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="generator" content={Astro.generator} />
+
+<link rel="canonical" href={canonicalURL} />
+<link rel="sitemap" href="/sitemap.xml" />
+{site.favicon && <link rel="icon" href={site.favicon} />}
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link
+  href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Syne:wght@700;800&display=swap"
+  rel="stylesheet"
+/>
+
+<title>{title}</title>
+<meta name="title" content={title} />
+<meta name="description" content={description} />
+<!-- Updated from --background by the theme script below. -->
+<meta name="theme-color" content="#0b0a10" />
+
+<script is:inline>
+  // Runs before first paint so the page never flashes the wrong theme.
+  // Preference is 'light' | 'dark' | 'system' (default), stored in localStorage.
+  ;(() => {
+    const KEY = 'theme'
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+
+    const get = () => {
+      try {
+        const value = localStorage.getItem(KEY)
+        if (value === 'light' || value === 'dark') return value
+      } catch {}
+      return 'system'
+    }
+
+    const syncThemeColor = () => {
+      const meta = document.querySelector('meta[name="theme-color"]')
+      if (meta) {
+        meta.setAttribute(
+          'content',
+          getComputedStyle(document.documentElement).backgroundColor,
+        )
+      }
+    }
+
+    const apply = (doc = document) => {
+      const pref = get()
+      const root = doc.documentElement
+      root.classList.toggle(
+        'dark',
+        pref === 'dark' || (pref === 'system' && media.matches),
+      )
+      root.dataset.themePreference = pref
+      if (doc === document) requestAnimationFrame(syncThemeColor)
+    }
+
+    apply()
+    if (window.owoTheme) return
+
+    window.owoTheme = {
+      get,
+      set(pref) {
+        try {
+          if (pref === 'system') localStorage.removeItem(KEY)
+          else localStorage.setItem(KEY, pref)
+        } catch {}
+        const root = document.documentElement
+        root.classList.add('disable-transitions')
+        apply()
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            root.classList.remove('disable-transitions'),
+          ),
+        )
+      },
+    }
+
+    media.addEventListener('change', () => apply())
+    window.addEventListener('storage', (event) => {
+      if (event.key === KEY) apply()
+    })
+    // Client-side navigation swaps in the server-rendered <html>, which has
+    // no theme class, so set it on the incoming document first.
+    document.addEventListener('astro:before-swap', (event) =>
+      apply(event.newDocument),
+    )
+    document.addEventListener('astro:after-swap', () =>
+      requestAnimationFrame(syncThemeColor),
+    )
+  })()
+</script>
+{noindex && <meta name="robots" content="noindex, follow" />}
+
+<meta property="og:type" content="website" />
+<meta property="og:url" content={Astro.url} />
+<meta property="og:site_name" content={site.name} />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+{image && <meta property="og:image" content={new URL(image, Astro.url)} />}
+
+<meta
+  property="twitter:card"
+  content={image ? 'summary_large_image' : 'summary'}
+/>
+<meta property="twitter:url" content={Astro.url} />
+<meta property="twitter:title" content={title} />
+<meta property="twitter:description" content={description} />
+{image && <meta property="twitter:image" content={new URL(image, Astro.url)} />}
+
+<ClientRouter />

@@ -1,0 +1,85 @@
+---
+import Link from '@/components/Link.astro'
+import LogoMark from '@/components/LogoMark.astro'
+import { getSite } from '@/lib/site'
+import { cn } from '@/lib/utils'
+
+interface Props {
+  class?: string
+}
+
+const { class: className } = Astro.props
+const site = await getSite(Astro.locals)
+---
+
+<Link
+  href="/"
+  class={cn('logo group inline-flex shrink-0 items-center', className)}
+  aria-label={site.name}
+>
+  <span class="logo-mark relative inline-block h-5 sm:h-6">
+    <LogoMark class="block h-full" textClass="text-lg sm:text-xl" />
+    {site.logo.badge && (
+      <span class="logo-badge" aria-hidden="true">
+        {site.logo.badge}
+      </span>
+    )}
+  </span>
+</Link>
+
+<style>
+  .logo-mark {
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .logo-badge {
+    position: absolute;
+    left: calc(100% - 0.1rem);
+    white-space: nowrap;
+    top: -0.2rem;
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    color: var(--brand);
+    pointer-events: none;
+    transform-origin: bottom left;
+    transition:
+      transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+      text-shadow 0.25s ease;
+  }
+
+  .logo:hover .logo-mark,
+  .logo:focus-visible .logo-mark {
+    transform: scale(1.05) rotate(5deg);
+  }
+
+  .logo:hover .logo-badge,
+  .logo:focus-visible .logo-badge {
+    transform: translateY(-1px);
+    text-shadow: 0 0 14px color-mix(in oklab, var(--brand) 55%, transparent);
+  }
+
+  .logo:active .logo-mark {
+    transform: scale(0.98) rotate(5deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .logo-mark,
+    .logo-badge {
+      transition: none;
+    }
+
+    .logo:hover .logo-mark,
+    .logo:focus-visible .logo-mark {
+      transform: none;
+    }
+
+    .logo:hover .logo-badge,
+    .logo:focus-visible .logo-badge {
+      transform: none;
+      text-shadow: none;
+    }
+  }
+</style>

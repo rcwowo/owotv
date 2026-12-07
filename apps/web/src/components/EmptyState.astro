@@ -1,0 +1,21 @@
+---
+interface Props {
+  message: string
+  /** Offers a "Clear filters" link when set. */
+  clearHref?: string
+}
+
+const { message, clearHref } = Astro.props
+---
+
+<div class="flex flex-col items-center py-16 text-center">
+  <p class="text-muted-foreground">{message}</p>
+  {clearHref && (
+    <a
+      href={clearHref}
+      class="mt-4 rounded-lg bg-secondary px-4 py-2 text-sm font-medium transition-colors hover:bg-secondary/70"
+    >
+      Clear filters
+    </a>
+  )}
+</div>

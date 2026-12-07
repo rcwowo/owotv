@@ -1,0 +1,80 @@
+---
+import BrowseHeader from '@/components/BrowseHeader.astro'
+import Container from '@/components/Container.astro'
+import EmptyState from '@/components/EmptyState.astro'
+import ShowCard from '@/components/shows/ShowCard.astro'
+import Layout from '@/layouts/Layout.astro'
+import type { FacetCount } from '@/lib/data'
+import {
+  readShowListState,
+  showListMenus,
+  showListSearch,
+  type ShowListState,
+} from '@/lib/listing'
+import { getShows, sortShows } from '@/lib/shows'
+import { getSite } from '@/lib/site'
+
+const state = readShowListState(Astro.url.searchParams)
+const href = (next: ShowListState) => `/shows${showListSearch(next)}`
+
+const allShows = await getShows()
+const shows = sortShows(
+  state.channel
+    ? allShows.filter((s) => s.channel.slug === state.channel)
+    : allShows,
+  state.sort,
+)
+
+// Channels that have shows, most shows first.
+const byChannel = new Map<string, FacetCount>()
+for (const { channel } of allShows) {
+  const entry = byChannel.get(channel.slug) ?? {
+    value: channel.slug,
+    label: channel.displayName,
+    count: 0,
+  }
+  entry.count++
+  byChannel.set(channel.slug, entry)
+}
+const channels = [...byChannel.values()].sort(
+  (a, b) => b.count - a.count || a.label.localeCompare(b.label),
+)
+const multiChannel = channels.length > 1 || !!state.channel
+
+const filters = showListMenus(state, href, {
+  channels: multiChannel ? channels : undefined,
+})
+const clearHref = '/shows'
+const changed = !!state.channel || state.sort !== 'featured'
+const site = await getSite(Astro.locals)
+---
+
+<Layout
+  title="Shows"
+  description={`Curated shows created and produced by ${site.name}`}
+  noindex={changed}
+>
+  <BrowseHeader
+    tab="shows"
+    title="Shows"
+    filters={allShows.length > 1 ? filters : []}
+    clearHref={changed ? clearHref : undefined}
+  />
+
+  <Container class="pb-12">
+    {shows.length > 0 ? (
+      <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {shows.map((show) => (
+          <ShowCard show={show} showChannel={multiChannel && !state.channel} />
+        ))}
+      </div>
+    ) : (
+      <EmptyState
+        message={
+          state.channel ? 'No shows match these filters.' : 'No shows yet.'
+        }
+        clearHref={state.channel ? clearHref : undefined}
+      />
+    )}
+  </Container>
+</Layout>

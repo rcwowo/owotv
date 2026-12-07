@@ -1,0 +1,66 @@
+---
+import Container from '@/components/Container.astro'
+import Link from '@/components/Link.astro'
+import LogoMark from '@/components/LogoMark.astro'
+import RichText from '@/components/RichText'
+import { fillText, getSite } from '@/lib/site'
+import { Icon } from 'astro-icon/components'
+import { version } from 'package.json'
+
+const site = await getSite(Astro.locals)
+const { tagline, copyright, links } = site.footer
+
+const isExternal = (href: string) => /^(https?|mailto):/i.test(href)
+---
+
+<footer class="border-t border-border/50">
+  <Container class="flex flex-col gap-10 py-14 sm:flex-row sm:items-center sm:justify-between sm:py-16">
+    <div class="flex flex-col">
+      <a href="/" class="inline-flex w-fit" aria-label={`${site.name} home`}>
+        <LogoMark class="h-11 sm:h-14" textClass="text-3xl sm:text-4xl" />
+      </a>
+
+      <div class="mt-8 flex flex-col gap-1">
+        <p class="text-sm leading-snug text-foreground">
+          {tagline && (
+            <RichText
+              text={fillText(tagline, site)}
+              linkClassName="font-semibold text-brand transition-colors hover:text-brand/80 hover:no-underline"
+              inline
+            />
+          )}
+          <span
+            class:list={['text-xs text-muted-foreground', tagline && 'ml-1']}
+          >
+            v{version}
+          </span>
+        </p>
+        {copyright && (
+          <p class="text-sm leading-snug text-foreground">
+            {fillText(copyright, site)}
+          </p>
+        )}
+      </div>
+    </div>
+
+    {links.length > 0 && (
+      <ul class="flex flex-col items-start gap-2.5 sm:items-end" role="list">
+        {links.map((item) => (
+          <li>
+            <Link
+              href={item.href}
+              external={isExternal(item.href)}
+              class="group inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {fillText(item.label, site)}
+              <Icon
+                name="lucide:external-link"
+                class="size-3.5 opacity-60 transition-opacity group-hover:opacity-100"
+              />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    )}
+  </Container>
+</footer>

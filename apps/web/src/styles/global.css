@@ -1,0 +1,167 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import './theme.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+
+  /*
+    Multipliers rather than shadcn's +/- px offsets, so `--radius: 0` makes
+    everything square. At the default 0.5rem they match Tailwind's own scale.
+    `rounded-pill` is fully rounded unless the theme sets `--radius: 0`.
+  */
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-pill: calc(var(--radius) * 1000);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-additive: var(--additive);
+  --color-additive-foreground: var(--additive-foreground);
+  --color-info: var(--info);
+  --color-notice: var(--notice);
+  --color-danger: var(--danger);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@font-face {
+  font-family: 'Roboto Mono';
+  src: url('/fonts/RobotoMonoVF.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+  Fallbacks for tokens that stock shadcn themes don't define. theme.css is
+  unlayered, so any value it sets wins over these.
+*/
+@layer base {
+  :root {
+    --brand: var(--primary);
+    --brand-foreground: var(--primary-foreground);
+    --additive: var(--chart-2, oklch(0.626 0.129 158.3));
+    --additive-foreground: var(--primary-foreground);
+    --destructive-foreground: oklch(0.985 0 0);
+    --info: var(--chart-3, oklch(0.55 0.15 250));
+    --notice: var(--chart-4, oklch(0.72 0.16 75));
+    --danger: var(--destructive);
+    --font-display: var(--font-sans);
+    --radius: 0.5rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  html {
+    @apply bg-background text-foreground;
+
+    ::-webkit-scrollbar-corner {
+      @apply bg-transparent;
+    }
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--brand) 25%, transparent);
+  }
+}
+
+/* Set briefly while switching themes so colors change in one frame. */
+.disable-transitions,
+.disable-transitions * {
+  transition: none !important;
+}
+
+/*
+  Single-color artwork (the logo, the 404 face) drawn as a mask so it takes
+  the theme's foreground color. Set the image with `--glyph`.
+*/
+.glyph {
+  display: inline-block;
+  background-color: var(--foreground);
+  mask: var(--glyph) center / contain no-repeat;
+}
+
+/*
+  Card columns per breakpoint, set inline as --cols-base … --cols-xl.
+  Home page rows and grids both read the result from --cols.
+*/
+.card-cols {
+  --cols: var(--cols-base);
+}
+@media (min-width: 40rem) {
+  .card-cols {
+    --cols: var(--cols-sm);
+  }
+}
+@media (min-width: 48rem) {
+  .card-cols {
+    --cols: var(--cols-md);
+  }
+}
+@media (min-width: 64rem) {
+  .card-cols {
+    --cols: var(--cols-lg);
+  }
+}
+@media (min-width: 80rem) {
+  .card-cols {
+    --cols: var(--cols-xl);
+  }
+}

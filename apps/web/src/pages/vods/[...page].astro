@@ -1,0 +1,99 @@
+---
+import BrowseHeader from '@/components/BrowseHeader.astro'
+import Container from '@/components/Container.astro'
+import EmptyState from '@/components/EmptyState.astro'
+import InfiniteFeed from '@/components/InfiniteFeed.astro'
+import VodCard from '@/components/vods/VodCard.astro'
+import Layout from '@/layouts/Layout.astro'
+import { isMultiChannel } from '@/lib/channels'
+import {
+  countVodsByChannel,
+  countVodsByGame,
+  countVodsByYear,
+  listVods,
+} from '@/lib/data'
+import {
+  VODS_PAGE_SIZE,
+  isVodListFiltered,
+  readPage,
+  readVodListState,
+  vodListFilter,
+  vodListMenus,
+  vodListSearch,
+  yearRange,
+  type VodListState,
+} from '@/lib/listing'
+
+// Lists used to be split into /vods/2, /vods/3 and so on.
+if (Astro.params.page) {
+  const n = Number(Astro.params.page)
+  if (!Number.isInteger(n) || n < 1) return new Response(null, { status: 404 })
+  return Astro.redirect(`/vods${n > 1 ? `?page=${n}` : ''}`, 301)
+}
+
+const params = Astro.url.searchParams
+const state = readVodListState(params)
+const page = readPage(params)
+const filtered = isVodListFiltered(state)
+const href = (next: VodListState, p?: number) =>
+  `/vods${vodListSearch(next, p)}`
+
+const multiChannel = await isMultiChannel()
+const [rows, channels, games, years] = await Promise.all([
+  listVods(vodListFilter(state), {
+    limit: page * VODS_PAGE_SIZE + 1,
+    order: state.sort,
+  }),
+  // Each menu's counts ignore its own filter, so the other choices stay.
+  multiChannel
+    ? countVodsByChannel({ gameSlug: state.game, ...yearRange(state.year) })
+    : undefined,
+  countVodsByGame({ channelSlug: state.channel, ...yearRange(state.year) }),
+  countVodsByYear({ channelSlug: state.channel, gameSlug: state.game }),
+])
+const hasMore = rows.length > page * VODS_PAGE_SIZE
+const vods = rows.slice(0, page * VODS_PAGE_SIZE)
+const showChannel = multiChannel && !state.channel
+
+const filters = vodListMenus(state, href, { channels, games, years })
+const clearHref = '/vods'
+const changed = filtered || state.sort !== 'newest'
+---
+
+<Layout
+  title="Browse VODs"
+  description="Archive of all Twitch streams"
+  image={vods[0]?.thumbnailUrl}
+  noindex={changed || page > 1}
+>
+  <BrowseHeader
+    tab="vods"
+    title="Browse VODs"
+    filters={filters}
+    clearHref={changed ? clearHref : undefined}
+  />
+
+  <Container class="pb-12">
+    {vods.length > 0 ? (
+      <InfiniteFeed
+        src={`/feeds/vods${vodListSearch(state)}`}
+        page={page}
+        hasMore={hasMore}
+        nextHref={href(state, page + 1)}
+        noun="VODs"
+        class="gap-4 md:grid-cols-2 lg:grid-cols-3"
+      >
+        {vods.map((vod) => (
+          <VodCard vod={vod} showChannel={showChannel} />
+        ))}
+      </InfiniteFeed>
+    ) : (
+      <EmptyState
+        message={
+          filtered ? 'No VODs match these filters.' : 'No VODs archived yet.'
+        }
+        clearHref={filtered ? clearHref : undefined}
+      />
+    )}
+  </Container>
+</Layout>

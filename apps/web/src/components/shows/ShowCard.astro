@@ -1,0 +1,219 @@
+---
+import ChannelAvatar from '@/components/channels/ChannelAvatar.astro'
+import { episodeCount, latestAired, type Show } from '@/lib/shows'
+import { Icon } from 'astro-icon/components'
+
+interface Props {
+  show: Show
+  /** Show whose show it is. Set when more than one channel is archived. */
+  showChannel?: boolean
+}
+
+const { show, showChannel = false } = Astro.props
+
+const seasons = show.seasons.length
+const episodes = episodeCount(show)
+const latest = latestAired(show)
+const latestLabel = latest
+  ? new Date(latest).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    })
+  : undefined
+---
+
+<div class="relative aspect-video">
+  <a
+    href={`/shows/${show.id}`}
+    aria-label={show.title}
+    class="show-card relative block h-full w-full overflow-hidden rounded-xl border border-border/60 bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    data-show-card
+  >
+    <div class="show-card-backdrop absolute -inset-3">
+      {show.coverUrl ? (
+        <img
+          src={show.coverUrl}
+          alt=""
+          loading="lazy"
+          class="h-full w-full object-cover"
+        />
+      ) : (
+        <div class="h-full w-full bg-linear-to-br from-brand/40 via-card to-background"></div>
+      )}
+    </div>
+
+    <div class="show-card-scrim pointer-events-none absolute inset-0"></div>
+
+    <h3 class="show-card-title pointer-events-none absolute inset-x-0 top-0 p-4 font-display text-lg leading-tight font-bold tracking-tight text-white sm:text-xl">
+      {show.title}
+    </h3>
+
+    <div class="show-card-info pointer-events-none absolute inset-x-0 bottom-0 space-y-2 p-4 text-white">
+      {show.description && (
+        <p class="show-card-description line-clamp-2 text-sm leading-snug text-white/85">
+          {show.description}
+        </p>
+      )}
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-medium text-white/75">
+        {showChannel && (
+          <span class="inline-flex items-center gap-1.5 text-white">
+            <ChannelAvatar channel={show.channel} class="size-5 text-[10px]" />
+            {show.channel.displayName}
+          </span>
+        )}
+        <span class="inline-flex items-center gap-1">
+          <Icon name="lucide:layers" class="size-3.5" />
+          {seasons} season{seasons === 1 ? '' : 's'}
+        </span>
+        <span class="inline-flex items-center gap-1">
+          <Icon name="lucide:play" class="size-3.5" />
+          {episodes} episode{episodes === 1 ? '' : 's'}
+        </span>
+        {latestLabel && (
+          <span class="show-card-latest inline-flex items-center gap-1">
+            <Icon name="lucide:calendar" class="size-3.5" />
+            {latestLabel}
+          </span>
+        )}
+      </div>
+    </div>
+  </a>
+</div>
+
+<style>
+  /*
+    --px and --py run from -1 to 1 as the pointer crosses the card. Only the
+    art drifts, so the text above it reads as a separate layer.
+  */
+  .show-card {
+    --px: 0;
+    --py: 0;
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    isolation: isolate;
+    container-type: inline-size;
+  }
+
+  .show-card-backdrop {
+    transition:
+      transform 0.6s var(--ease-out),
+      filter 0.4s var(--ease-out);
+  }
+
+  .show-card-scrim {
+    background:
+      linear-gradient(to bottom, rgb(0 0 0 / 0.7), transparent 35%),
+      linear-gradient(
+        to top,
+        rgb(0 0 0 / 0.9),
+        rgb(0 0 0 / 0.4) 45%,
+        transparent 70%
+      );
+    opacity: 0;
+    transition: opacity 0.35s var(--ease-out);
+  }
+
+  .show-card-title,
+  .show-card-info {
+    opacity: 0;
+    transition:
+      opacity 0.3s var(--ease-out),
+      transform 0.4s var(--ease-out);
+  }
+
+  .show-card-title {
+    transform: translateY(-0.5rem);
+  }
+
+  .show-card-info {
+    transform: translateY(0.75rem);
+  }
+
+  .show-card:is(:hover, :focus-visible) .show-card-backdrop {
+    transform: translate3d(calc(var(--px) * -10px), calc(var(--py) * -10px), 0)
+      scale(1.05);
+    filter: brightness(0.75);
+  }
+
+  .show-card:is(:hover, :focus-visible) .show-card-scrim {
+    opacity: 1;
+  }
+
+  .show-card:is(:hover, :focus-visible) :is(.show-card-title, .show-card-info) {
+    opacity: 1;
+    transform: none;
+    transition-delay: 0.05s;
+  }
+
+  /* Small cards have no room for the date. */
+  @container (width < 22rem) {
+    .show-card-latest {
+      display: none;
+    }
+  }
+
+  /* Touch screens never hover, so the counts stay out. */
+  @media (hover: none) {
+    .show-card .show-card-scrim {
+      opacity: 1;
+      background: linear-gradient(to top, rgb(0 0 0 / 0.8), transparent 40%);
+    }
+
+    .show-card .show-card-info {
+      opacity: 1;
+      transform: none;
+      padding: 0.75rem;
+    }
+
+    .show-card .show-card-description {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .show-card-backdrop,
+    .show-card-title,
+    .show-card-info {
+      transition-duration: 0.01s;
+    }
+
+    .show-card:is(:hover, :focus-visible) .show-card-backdrop {
+      transform: none;
+    }
+  }
+</style>
+
+<script>
+  // One listener for every card, so cards added by infinite scroll or a page
+  // swap work without setup.
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  let frame = 0
+
+  const cardOf = (target: EventTarget | null) =>
+    (target as Element | null)?.closest?.<HTMLElement>('[data-show-card]')
+
+  function track(event: PointerEvent) {
+    if (event.pointerType !== 'mouse' || reduceMotion.matches) return
+    const card = cardOf(event.target)
+    if (!card) return
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      const rect = card.getBoundingClientRect()
+      const x = ((event.clientX - rect.left) / rect.width) * 2 - 1
+      const y = ((event.clientY - rect.top) / rect.height) * 2 - 1
+      card.style.setProperty('--px', x.toFixed(3))
+      card.style.setProperty('--py', y.toFixed(3))
+    })
+  }
+
+  function reset(event: PointerEvent) {
+    const card = cardOf(event.target)
+    if (!card || card.contains(event.relatedTarget as Node | null)) return
+    cancelAnimationFrame(frame)
+    card.style.removeProperty('--px')
+    card.style.removeProperty('--py')
+  }
+
+  document.addEventListener('pointermove', track, { passive: true })
+  document.addEventListener('pointerout', reset, { passive: true })
+</script>

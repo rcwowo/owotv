@@ -1,0 +1,117 @@
+---
+import ChannelHero from '@/components/channels/ChannelHero.astro'
+import Container from '@/components/Container.astro'
+import EmptyState from '@/components/EmptyState.astro'
+import InfiniteFeed from '@/components/InfiniteFeed.astro'
+import VodCard from '@/components/vods/VodCard.astro'
+import Layout from '@/layouts/Layout.astro'
+import { channelPath, getChannelForPage } from '@/lib/channels'
+import {
+  countVods,
+  countVodsByGame,
+  countVodsByYear,
+  listVods,
+} from '@/lib/data'
+import {
+  VODS_PAGE_SIZE,
+  isVodListFiltered,
+  readPage,
+  readVodListState,
+  vodListFilter,
+  vodListMenus,
+  vodListSearch,
+  yearRange,
+  type VodListState,
+} from '@/lib/listing'
+import { countShows } from '@/lib/shows'
+
+const pageParam = Astro.params.page
+if (pageParam !== undefined) {
+  const n = Number(pageParam)
+  if (!Number.isInteger(n) || n < 1) return new Response(null, { status: 404 })
+}
+
+const found = await getChannelForPage(Astro.params.slug ?? '')
+if (!found) return new Response(null, { status: 404 })
+const { channel, redirect } = found
+const base = channelPath(channel.slug)
+
+// Lists used to be split into /channels/x/2, /channels/x/3 and so on.
+if (redirect || pageParam) {
+  const url = new URL(Astro.url)
+  url.pathname = base
+  if (pageParam && pageParam !== '1') url.searchParams.set('page', pageParam)
+  return Astro.redirect(`${url.pathname}${url.search}`, 301)
+}
+
+const params = Astro.url.searchParams
+// The path already picks the channel.
+const state: VodListState = { ...readVodListState(params), channel: undefined }
+const page = readPage(params)
+const filtered = isVodListFiltered(state)
+const href = (next: VodListState, p?: number) =>
+  `${base}${vodListSearch(next, p)}`
+const filter = { ...vodListFilter(state), channelId: channel.id }
+
+const [rows, total, allCount, showCount, games, years] = await Promise.all([
+  listVods(filter, { limit: page * VODS_PAGE_SIZE + 1, order: state.sort }),
+  countVods(filter),
+  filtered ? countVods({ channelId: channel.id }) : undefined,
+  countShows({ channelId: channel.id }),
+  // Each menu's counts ignore its own filter, so the other choices stay.
+  countVodsByGame({ channelId: channel.id, ...yearRange(state.year) }),
+  countVodsByYear({ channelId: channel.id, gameSlug: state.game }),
+])
+const hasMore = rows.length > page * VODS_PAGE_SIZE
+const vods = rows.slice(0, page * VODS_PAGE_SIZE)
+const vodCount = allCount ?? total
+
+const filters = vodListMenus(state, href, { games, years })
+const clearHref = base
+const changed = filtered || state.sort !== 'newest'
+---
+
+<Layout
+  title={channel.displayName}
+  description={
+    channel.description || `Archived Twitch streams from ${channel.displayName}`
+  }
+  image={channel.bannerUrl ?? channel.avatarUrl ?? vods[0]?.thumbnailUrl}
+  headerOverlay
+  noindex={changed || page > 1}
+  className="gap-y-0"
+>
+  <ChannelHero
+    channel={channel}
+    tab="vods"
+    vodCount={vodCount}
+    showCount={showCount}
+    fallbackImage={vods[0]?.thumbnailUrl}
+    filters={filters}
+    clearHref={changed ? clearHref : undefined}
+  />
+
+  <Container class="py-8">
+    {vods.length > 0 ? (
+      <InfiniteFeed
+        src={`/feeds/vods${vodListSearch({ ...state, channel: channel.slug })}`}
+        page={page}
+        hasMore={hasMore}
+        nextHref={href(state, page + 1)}
+        noun="VODs"
+        class="gap-4 md:grid-cols-2 lg:grid-cols-3"
+      >
+        {vods.map((vod) => (
+          <VodCard vod={vod} />
+        ))}
+      </InfiniteFeed>
+    ) : (
+      <EmptyState
+        message={
+          filtered ? 'No VODs match these filters.' : 'No VODs archived yet.'
+        }
+        clearHref={filtered ? clearHref : undefined}
+      />
+    )}
+  </Container>
+</Layout>
