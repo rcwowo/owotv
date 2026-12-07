@@ -23,12 +23,14 @@ interface Props {
 const { section, title, vods, shows, games, channels, multiChannel } =
   Astro.props
 const { layout, cols, count, itemClass } = cardLayout(section)
-const viewAll = {
+const viewAllHrefs: Record<CardSection['type'], string | undefined> = {
+  continue: undefined,
   vods: '/vods',
   shows: '/shows',
   games: '/games',
   channels: '/channels',
-}[section.type]
+}
+const viewAll = viewAllHrefs[section.type]
 ---
 
 <ContentRow title={title} viewAllHref={viewAll} layout={layout} cols={cols}>

@@ -69,6 +69,7 @@ test('card sections fill in their display defaults', () => {
     rows: 2,
     limit: 12,
   })
+  expect(cardDisplayOf({ type: 'continue' }).limit).toBe(12)
   expect(cardDisplayOf({ type: 'games', layout: 'grid' }).limit).toBe(undefined)
   expect(cardDisplayOf({ type: 'shows', layout: 'grid', rows: 1 })).toEqual({
     layout: 'grid',

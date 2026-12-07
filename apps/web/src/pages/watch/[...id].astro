@@ -101,7 +101,21 @@ const playerElementId = getYouTubePlayerElementId(youtubeId)
                 id={playerElementId}
                 class="absolute left-0 top-0 h-full w-full"
               />
-              <YouTubeWatchPlayer client:load youtubeId={youtubeId} />
+              <YouTubeWatchPlayer
+                client:load
+                youtubeId={youtubeId}
+                vod={{
+                  slug: vod.slug,
+                  title: vod.title,
+                  thumbnailUrl: vod.thumbnailUrl,
+                  durationS: vod.durationS,
+                  gameName: vod.game?.name ?? null,
+                  channel: {
+                    displayName: vod.channel.displayName,
+                    avatarUrl: vod.channel.avatarUrl,
+                  },
+                }}
+              />
             </>
           )}
         </div>

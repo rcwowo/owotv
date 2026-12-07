@@ -3,6 +3,7 @@ import Container from '@/components/Container.astro'
 import ExplorePanel from '@/components/ExplorePanel.astro'
 import FaqAccordion from '@/components/FaqAccordion'
 import CardSection from '@/components/home/CardSection.astro'
+import ContinueWatching from '@/components/home/ContinueWatching.astro'
 import FeaturedVod from '@/components/home/FeaturedVod.astro'
 import TextPanel from '@/components/home/TextPanel.astro'
 import Layout from '@/layouts/Layout.astro'
@@ -147,6 +148,12 @@ const title = (section: HomeSection) => fillText(sectionTitle(section), site)
                 ))}
               </div>
             </Container>
+          ) : block.type === 'continue' ? (
+            <ContinueWatching
+              section={block}
+              title={title(block)}
+              multiChannel={multiChannel}
+            />
           ) : isCardSection(block) ? (
             <CardSection
               section={block}

@@ -670,8 +670,12 @@ export function SelectList<T>({
               </Text>
             </box>
             {item.detail ? (
-              <box flexShrink={0}>
-                <Text fg={MUTED}>{item.detail}</Text>
+              // Capped and cut off, so a long detail can't wrap or push the
+              // label out of the row.
+              <box flexShrink={0} maxWidth="60%">
+                <Text truncate fg={MUTED}>
+                  {item.detail}
+                </Text>
               </box>
             ) : null}
           </box>

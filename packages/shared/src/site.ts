@@ -78,6 +78,7 @@ export const homeSection = z.discriminatedUnion('type', [
     type: z.literal('hero'),
     buttonLabel: z.string().trim().min(1).max(40).optional(),
   }),
+  z.object({ type: z.literal('continue'), ...cardDisplay }),
   z.object({ type: z.literal('vods'), ...cardDisplay }),
   z.object({ type: z.literal('shows'), ...cardDisplay }),
   z.object({ type: z.literal('channels'), ...cardDisplay }),
@@ -100,7 +101,7 @@ export type HomeSection = z.infer<typeof homeSection>
 export type HomeSectionType = HomeSection['type']
 export type CardSection = Extract<
   HomeSection,
-  { type: 'vods' | 'shows' | 'channels' | 'games' }
+  { type: 'continue' | 'vods' | 'shows' | 'channels' | 'games' }
 >
 
 export const faqEntry = z.object({
@@ -187,6 +188,7 @@ export const defaultSiteSettings: SiteSettings = {
   },
   home: [
     { type: 'hero' },
+    { type: 'continue' },
     { type: 'vods' },
     { type: 'shows' },
     { type: 'channels' },
@@ -222,6 +224,11 @@ export const homeSectionInfo: Record<
     label: 'Featured VOD',
     description: 'Large banner for the newest VOD',
     title: '',
+  },
+  continue: {
+    label: 'Continue Watching',
+    description: 'VODs the viewer stopped partway through',
+    title: 'Continue Watching',
   },
   vods: {
     label: 'Latest VODs',
@@ -271,13 +278,14 @@ export const isPanelSection = (section: HomeSection) =>
   section.type === 'text'
 
 export const isCardSection = (section: HomeSection): section is CardSection =>
+  section.type === 'continue' ||
   section.type === 'vods' ||
   section.type === 'shows' ||
   section.type === 'channels' ||
   section.type === 'games'
 
 export const DEFAULT_HERO_BUTTON = 'Watch VOD'
-/** VOD and game rows are capped by default; other rows show them all. */
+/** VOD, game and continue rows are capped by default; other rows show them all. */
 export const DEFAULT_ROW_LIMIT = 12
 export const DEFAULT_GRID_ROWS = 2
 
@@ -291,7 +299,9 @@ export function cardDisplayOf(section: CardSection) {
     limit:
       section.limit ??
       ((section.layout ?? 'row') === 'row' &&
-      (section.type === 'vods' || section.type === 'games')
+      (section.type === 'vods' ||
+        section.type === 'games' ||
+        section.type === 'continue')
         ? DEFAULT_ROW_LIMIT
         : undefined),
   } satisfies {

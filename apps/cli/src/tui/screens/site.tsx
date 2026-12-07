@@ -596,6 +596,7 @@ function sectionFields(section: HomeSection): FormField[] {
           placeholder: DEFAULT_HERO_BUTTON,
         },
       ]
+    case 'continue':
     case 'vods':
     case 'shows':
     case 'channels':
@@ -613,7 +614,9 @@ function sectionFields(section: HomeSection): FormField[] {
           key: 'limit',
           label: 'How many',
           placeholder:
-            section.type === 'vods' || section.type === 'games'
+            section.type === 'vods' ||
+            section.type === 'games' ||
+            section.type === 'continue'
               ? `${DEFAULT_ROW_LIMIT} in a row, all that fit in a grid`
               : 'all',
         },
