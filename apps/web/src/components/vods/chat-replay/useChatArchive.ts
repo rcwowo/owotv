@@ -68,12 +68,15 @@ export function useChatArchive(vodSlug: string, currentTime: number) {
     for (const n of wanted) {
       if (n < 0 || !manifest.segments[n] || requested.current.has(n)) continue
       requested.current.add(n)
-      fetchJson<ChatSegment>(`/api/chat/${vodSlug}/${n}.json`)
-        .then((seg) =>
-          setSegments((prev) => new Map(prev).set(n, resolveSegment(seg))),
-        )
+      const inFlight = requested.current
+      const base = manifest.upload ? `${vodSlug}/${manifest.upload}` : vodSlug
+      fetchJson<ChatSegment>(`/api/chat/${base}/${n}.json`)
+        .then((seg) => {
+          if (requested.current !== inFlight) return
+          setSegments((prev) => new Map(prev).set(n, resolveSegment(seg)))
+        })
         .catch((err) => {
-          requested.current.delete(n)
+          inFlight.delete(n)
           console.error('[ChatReplay]', err)
         })
     }

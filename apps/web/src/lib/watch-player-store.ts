@@ -1,31 +1,51 @@
 import type { YouTubePlayer } from '@/components/vods/chat-replay/types'
-import { getTimecodeFromUrl } from '@/lib/watch-timecode'
 
 type TimeListener = (time: number) => void
 type ReadyListener = () => void
 
 const YT_PLAYING = 1
 
-class WatchPlayerStore {
+export function resolveStartTime(
+  urlTime: number | null,
+  resumeAt: number | null,
+): number {
+  const time = urlTime !== null ? urlTime : (resumeAt ?? 0)
+  return Number.isFinite(time) && time > 0 ? Math.floor(time) : 0
+}
+
+export class WatchPlayerStore {
   private player: YouTubePlayer | null = null
-  private currentTime =
-    typeof window !== 'undefined' ? (getTimecodeFromUrl() ?? 0) : 0
+  private vodKey: string | null = null
+  private currentTime = 0
   private timeListeners = new Set<TimeListener>()
   private readyListeners = new Set<ReadyListener>()
-  private pendingSeek: number | null = null
+  private heldSeek: number | null = null
   private rafId: number | null = null
   private isReady = false
   private isPlaying = false
 
   getCurrentTime(): number {
     if (this.player && this.isReady) {
-      try {
-        return this.player.getCurrentTime()
-      } catch {
-        return this.currentTime
-      }
+      const time = this.readPlayerTime()
+      if (time !== null) return time
     }
     return this.currentTime
+  }
+
+  getCurrentTimeFor(vodKey: string): number | null {
+    if (this.vodKey !== vodKey) return null
+    return this.getCurrentTime()
+  }
+
+  begin(vodKey: string, startAt: number): void {
+    this.teardownPlayer()
+    this.vodKey = vodKey
+    const start = Number.isFinite(startAt)
+      ? Math.max(0, Math.floor(startAt))
+      : 0
+    this.currentTime = start
+    this.heldSeek = start > 0 ? start : null
+    this.notifyTime()
   }
 
   setPlayer(player: YouTubePlayer): void {
@@ -35,12 +55,8 @@ class WatchPlayerStore {
   markReady(): void {
     this.isReady = true
 
-    const urlTimecode = getTimecodeFromUrl()
-    const seekTarget = this.pendingSeek ?? urlTimecode
-    this.pendingSeek = null
-
-    if (seekTarget !== null && seekTarget > 0) {
-      this.seekTo(seekTarget)
+    if (this.heldSeek !== null) {
+      this.applySeek(this.heldSeek)
     }
 
     this.readyListeners.forEach((listener) => listener())
@@ -51,28 +67,21 @@ class WatchPlayerStore {
     this.isPlaying = state === YT_PLAYING
     if (this.isPlaying) {
       this.startTimePolling()
-      return
+    } else {
+      this.stopTimePolling()
     }
-    this.stopTimePolling()
     this.syncTimeFromPlayer()
   }
 
   seekTo(seconds: number): void {
     const clamped = Math.max(0, Math.floor(seconds))
     this.currentTime = clamped
+    this.heldSeek = clamped > 0 ? clamped : null
     this.notifyTime()
 
-    if (!this.player || !this.isReady) {
-      this.pendingSeek = clamped
-      return
-    }
+    if (!this.player || !this.isReady) return
 
-    try {
-      this.player.seekTo(clamped, true)
-      this.player.playVideo()
-    } catch (error) {
-      console.error('[WatchPlayer] Failed to seek:', error)
-    }
+    this.applySeek(clamped)
   }
 
   subscribeTime(listener: TimeListener): () => void {
@@ -94,10 +103,17 @@ class WatchPlayerStore {
   }
 
   destroy(): void {
+    this.teardownPlayer()
+    this.vodKey = null
+    this.currentTime = 0
+    this.notifyTime()
+  }
+
+  private teardownPlayer(): void {
     this.stopTimePolling()
     this.isReady = false
     this.isPlaying = false
-    this.pendingSeek = null
+    this.heldSeek = null
 
     if (this.player) {
       try {
@@ -106,6 +122,28 @@ class WatchPlayerStore {
         // Player may already be destroyed.
       }
       this.player = null
+    }
+  }
+
+  private applySeek(seconds: number): void {
+    if (!this.player) return
+    try {
+      this.player.seekTo(seconds, true)
+      this.player.playVideo()
+    } catch (error) {
+      console.error('[WatchPlayer] Failed to seek:', error)
+    }
+  }
+
+  private readPlayerTime(): number | null {
+    if (!this.player) return null
+    try {
+      const time = this.player.getCurrentTime()
+      if (!Number.isFinite(time) || time < 0) return null
+      if (this.heldSeek !== null && time <= 0) return null
+      return time
+    } catch {
+      return null
     }
   }
 
@@ -135,14 +173,11 @@ class WatchPlayerStore {
   private syncTimeFromPlayer(): void {
     if (!this.player || !this.isReady) return
 
-    try {
-      const time = this.player.getCurrentTime()
-      if (!Number.isFinite(time)) return
-      this.currentTime = time
-      this.notifyTime()
-    } catch {
-      // Player may be unavailable during teardown.
-    }
+    const time = this.readPlayerTime()
+    if (time === null) return
+    this.heldSeek = null
+    this.currentTime = time
+    this.notifyTime()
   }
 
   private notifyTime(): void {

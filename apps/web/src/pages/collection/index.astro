@@ -24,7 +24,7 @@ const videoLabel = (count: number) =>
   title="VOD Collections"
   description="Collections of previous streams, sorted by month."
 >
-  <main class="mx-auto max-w-(--breakpoint-xl) px-4 sm:px-6 lg:px-8">
+  <div class="mx-auto max-w-(--breakpoint-xl) px-4 sm:px-6 lg:px-8">
     <div class="py-4 space-y-4">
       <Breadcrumbs
         items={[
@@ -88,7 +88,7 @@ const videoLabel = (count: number) =>
         })}
       </ol>
     </div>
-  </main>
+  </div>
 </Layout>
 
 <script>
@@ -111,12 +111,24 @@ const videoLabel = (count: number) =>
     spine.style.height = `${Math.max(0, bottom - top)}px`
   }
 
-  const root = document.querySelector('[data-collection-timeline]')
-  if (root) {
-    new ResizeObserver(sizeCollectionTimeline).observe(root)
+  let observer: ResizeObserver | undefined
+
+  const disconnect = () => {
+    observer?.disconnect()
+    observer = undefined
   }
 
-  sizeCollectionTimeline()
+  const init = () => {
+    disconnect()
+    const root = document.querySelector('[data-collection-timeline]')
+    if (!root) return
+    observer = new ResizeObserver(sizeCollectionTimeline)
+    observer.observe(root)
+    sizeCollectionTimeline()
+  }
+
+  init()
   window.addEventListener('resize', sizeCollectionTimeline)
-  document.addEventListener('astro:page-load', sizeCollectionTimeline)
+  document.addEventListener('astro:page-load', init)
+  document.addEventListener('astro:before-swap', disconnect)
 </script>

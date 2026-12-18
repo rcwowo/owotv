@@ -34,7 +34,7 @@ export function loadYouTubeAPI(): Promise<void> {
     return apiLoadPromise
   }
 
-  apiLoadPromise = new Promise<void>((resolve) => {
+  const promise = new Promise<void>((resolve, reject) => {
     const previousReady = window.onYouTubeIframeAPIReady
 
     window.onYouTubeIframeAPIReady = () => {
@@ -44,9 +44,22 @@ export function loadYouTubeAPI(): Promise<void> {
 
     const tag = document.createElement('script')
     tag.src = 'https://www.youtube.com/iframe_api'
+    tag.async = true
+    tag.onerror = () => {
+      tag.remove()
+      window.onYouTubeIframeAPIReady = previousReady
+      if (apiLoadPromise === promise) apiLoadPromise = null
+      reject(new Error('Failed to load the YouTube IFrame API'))
+    }
+
     const firstScriptTag = document.getElementsByTagName('script')[0]
-    firstScriptTag.parentNode?.insertBefore(tag, firstScriptTag)
+    if (firstScriptTag?.parentNode) {
+      firstScriptTag.parentNode.insertBefore(tag, firstScriptTag)
+    } else {
+      document.head.appendChild(tag)
+    }
   })
+  apiLoadPromise = promise
 
   return apiLoadPromise
 }

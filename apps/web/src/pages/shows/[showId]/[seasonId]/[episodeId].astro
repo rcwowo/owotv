@@ -18,7 +18,7 @@ const youtubeId = getYouTubeVideoID(episode.videoUrl)
   description={`Watch ${show.title}: ${episode.title}`}
   image={episode.thumbnailUrl}
 >
-  <main class="flex h-screen flex-col bg-background">
+  <div class="flex h-screen flex-col bg-background">
     <!-- Top Navigation Bar -->
     <div class="flex items-center justify-between border-b bg-background p-4">
       <a
@@ -27,6 +27,7 @@ const youtubeId = getYouTubeVideoID(episode.videoUrl)
             ? `/shows/${show.id}`
             : `/shows/${show.id}?season=${season.id}`
         }
+        aria-label={`Back to ${show.title}`}
         class={buttonVariants({ variant: 'outline', size: 'sm' })}
       >
         <Icon name="lucide:chevron-left" class="md:mr-2 size-4" />
@@ -71,5 +72,5 @@ const youtubeId = getYouTubeVideoID(episode.videoUrl)
         currentEpisodeId={episode.id}
       />
     </div>
-  </main>
+  </div>
 </MinimalLayout>

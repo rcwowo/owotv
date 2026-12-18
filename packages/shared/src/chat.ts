@@ -16,8 +16,16 @@ export function pickSegmentSeconds(messageCount: number, durationS: number) {
 
 export const chatManifestKey = (vodSlug: string) =>
   `chat/${vodSlug}/manifest.json`
-export const chatSegmentKey = (vodSlug: string, segment: number) =>
-  `chat/${vodSlug}/${segment}.json`
+export const chatSegmentKey = (
+  vodSlug: string,
+  segment: number,
+  upload?: string,
+) =>
+  upload
+    ? `chat/${vodSlug}/${upload}/${segment}.json`
+    : `chat/${vodSlug}/${segment}.json`
+
+export const chatUploadId = z.string().regex(/^[0-9a-z]{1,32}$/)
 
 export const chatFragment = z.union([
   z.string(),
@@ -65,7 +73,16 @@ export const chatManifest = z.object({
   segmentSeconds: z.number().int().positive(),
   durationS: z.number().int().nonnegative(),
   messageCount: z.number().int().nonnegative(),
-  segments: z.array(z.number().int().nonnegative()),
-  emoteSet: z.string().nullable().default(null),
+  segments: z.array(z.number().int().nonnegative()).max(10_000),
+  emoteSet: z
+    .string()
+    .regex(/^[0-9a-f]{16}$/)
+    .nullable()
+    .default(null),
+  upload: chatUploadId
+    .optional()
+    .describe(
+      'The `upload` id the segments were sent with. Left out when they were sent without one.',
+    ),
 })
 export type ChatManifest = z.infer<typeof chatManifest>

@@ -22,7 +22,7 @@ import {
   MAX_EMOTE_SET_BYTES,
   MAX_SITE_ASSET_BYTES,
   siteSettings,
-  siteSettingsPatch,
+  siteSettingsBody,
   updateChannelInput,
   updateVodInput,
 } from '@owotv/shared'
@@ -64,14 +64,14 @@ Send \`channel\` in \`PATCH /api/vods/{slug}\` or \`PATCH /api/shows/{show}\` to
 
 1. \`POST /api/vods\` creates the VOD and returns its \`slug\`.
 2. Optionally \`PUT /api/emotes/{hash}\` uploads the channel's third-party emotes.
-3. \`PUT /api/vods/{slug}/chat/{segment}\` uploads each chat segment.
-4. \`PUT /api/vods/{slug}/chat/manifest\` checks every segment arrived and makes the chat live.
+3. \`PUT /api/vods/{slug}/chat/{segment}?upload={id}\` uploads each chat segment. Pick a new random \`id\` (lowercase letters and digits) for every upload.
+4. \`PUT /api/vods/{slug}/chat/manifest\` with the same \`upload\` id checks every segment arrived and makes the chat live.
 
-To replace a VOD's chat, \`DELETE /api/vods/{slug}/chat\` first. The \`owotv\` CLI does all of this from a TwitchDownloader chat file.
+To replace a VOD's chat, upload the new one the same way. The old chat stays live until the new manifest is accepted. The \`owotv\` CLI does all of this from a TwitchDownloader chat file.
 
 ## Chat format
 
-Chat is split into time windows of \`segmentSeconds\` (300 to 3600). Segment \`n\` holds messages from \`n × segmentSeconds\` up to the next window, and \`manifest.segments[n]\` is its message count. Segments with no messages are not stored.
+Chat is split into time windows of \`segmentSeconds\` (300 to 3600). Segment \`n\` holds messages from \`n × segmentSeconds\` up to the next window, and \`manifest.segments[n]\` is its message count. Segments with no messages are not stored. When the manifest has an \`upload\` id, segments are at \`/api/chat/{slug}/{upload}/{segment}.json\`, otherwise at \`/api/chat/{slug}/{segment}.json\`.
 
 Each message is \`[offsetSeconds, userIndex, fragments]\`. \`userIndex\` points into the segment's \`users\`. A fragment is plain text, or \`[text, twitchEmoteId]\` for a Twitch emote.
 
@@ -120,7 +120,7 @@ registry.add(updateEpisodeInput, {
   description: 'Only the fields you send are changed',
 })
 registry.add(siteSettings, { id: 'SiteSettings' })
-registry.add(siteSettingsPatch, { id: 'UpdateSiteSettings' })
+registry.add(siteSettingsBody, { id: 'UpdateSiteSettings' })
 registry.add(apiMe, { id: 'Me' })
 registry.add(apiError, { id: 'Error' })
 registry.add(chatManifest, { id: 'ChatManifest' })
@@ -289,6 +289,7 @@ const paths = {
         },
         400: errors.badRequest,
         ...siteAdminErrors,
+        411: error('Missing Content-Length'),
         413: errors.tooLarge,
       },
     },
@@ -594,7 +595,17 @@ const paths = {
     },
   },
   '/api/vods/{slug}/chat/{segment}': {
-    parameters: [vodSlug, path('segment', 'Segment number', '^[0-9]+$')],
+    parameters: [
+      vodSlug,
+      path('segment', 'Segment number', '^[0-9]+$'),
+      {
+        name: 'upload',
+        in: 'query',
+        description:
+          'Keeps this upload apart from the live chat. Send the same id in the manifest.',
+        schema: { type: 'string', pattern: '^[0-9a-z]{1,32}$' },
+      },
+    ],
     put: {
       tags: ['Chat upload'],
       operationId: 'putChatSegment',
@@ -604,6 +615,7 @@ const paths = {
       requestBody: body('ChatSegment'),
       responses: {
         ...noContent,
+        400: errors.badRequest,
         ...writeErrors,
         411: error('Missing Content-Length'),
         413: errors.tooLarge,
@@ -679,6 +691,23 @@ const paths = {
       tags: ['Chat replay'],
       operationId: 'getChatSegment',
       summary: 'Get a chat segment',
+      security: [],
+      responses: {
+        200: ok('ChatSegment'),
+        404: { description: 'No such segment' },
+      },
+    },
+  },
+  '/api/chat/{slug}/{upload}/{segment}.json': {
+    parameters: [
+      vodSlug,
+      path('upload', 'The manifest’s `upload` id', '^[0-9a-z]{1,32}$'),
+      path('segment', 'Segment number', '^[0-9]+$'),
+    ],
+    get: {
+      tags: ['Chat replay'],
+      operationId: 'getUploadedChatSegment',
+      summary: 'Get a chat segment from an upload',
       security: [],
       responses: {
         200: ok('ChatSegment'),

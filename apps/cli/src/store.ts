@@ -1,7 +1,8 @@
 import type { Store } from '@owotv/core'
 import { createDb } from '@owotv/db'
 import { parse } from 'jsonc-parser'
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getPlatformProxy } from 'wrangler'
@@ -27,8 +28,15 @@ export async function openStore(
       b.remote = true
     }
     for (const d of config.d1_databases ?? []) delete d.migrations_dir
-    path = join(webDir, '.wrangler', 'owotv-remote.json')
-    await writeFile(path, JSON.stringify(config))
+    const dir = join(webDir, '.wrangler')
+    await mkdir(dir, { recursive: true })
+    path = join(dir, `owotv-remote-${randomUUID()}.json`)
+    try {
+      await writeFile(path, JSON.stringify(config))
+    } catch (err) {
+      await rm(path, { force: true }).catch(() => {})
+      throw err
+    }
   }
 
   const cleanup = () =>
@@ -49,8 +57,11 @@ export async function openStore(
     db: createDb(proxy.env.DB as Parameters<typeof createDb>[0]),
     bucket: proxy.env.BUCKET,
     dispose: async () => {
-      await proxy.dispose()
-      await cleanup()
+      try {
+        await proxy.dispose()
+      } finally {
+        await cleanup()
+      }
     },
   }
 }

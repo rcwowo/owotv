@@ -14,8 +14,11 @@ const ordinal = (day: number) => {
 }
 
 export const formatStreamDate = (date: Date) => {
-  const month = date.toLocaleDateString('en-US', { month: 'long' })
-  const day = ordinal(date.getDate())
-  const year = date.getFullYear()
+  const month = date.toLocaleDateString('en-US', {
+    month: 'long',
+    timeZone: 'UTC',
+  })
+  const day = ordinal(date.getUTCDate())
+  const year = date.getUTCFullYear()
   return `${month} ${day}, ${year}`
 }

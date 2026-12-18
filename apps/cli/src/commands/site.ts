@@ -174,7 +174,8 @@ logo.image, favicon or socialImage are uploaded when you save.
 Text in footer.tagline, faq answers and text sections can use
 [links](https://…), **bold**, and blank lines between paragraphs.
 {name} and {year} are filled in everywhere text is shown.`,
-    async run() {
+    async run(argv) {
+      parseArgs({ args: argv, options: {} })
       if (!process.stdin.isTTY) {
         throw new Error(
           '`site edit` needs a terminal. Use `site import` instead.',
@@ -195,14 +196,24 @@ Text in footer.tagline, faq answers and text sections can use
       try {
         await writeFile(file, toFile(site, client.baseUrl))
         for (;;) {
-          const result = spawnSync(`${editor} "${file}"`, {
-            shell: true,
-            stdio: 'inherit',
-          })
+          const result =
+            process.platform === 'win32'
+              ? spawnSync(`${editor} "${file}"`, {
+                  shell: true,
+                  stdio: 'inherit',
+                })
+              : spawnSync('sh', ['-c', `${editor} "$1"`, 'sh', file], {
+                  stdio: 'inherit',
+                })
           if (result.status !== 0) {
             keepDraft = true
+            const reason = result.error
+              ? `could not run: ${result.error.message}`
+              : result.status === null
+                ? `was stopped by ${result.signal}`
+                : `exited with code ${result.status}`
             throw new Error(
-              `${editor} exited with code ${result.status}. Nothing was saved; the settings are in ${file}.`,
+              `${editor} ${reason}. Nothing was saved; the settings are in ${file}.`,
             )
           }
           let issues: string[]

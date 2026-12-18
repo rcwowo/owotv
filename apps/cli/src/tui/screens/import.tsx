@@ -287,6 +287,7 @@ function Details({
       }
     },
     [twitchId],
+    [twitchId],
   )
 
   useEffect(() => {
@@ -340,8 +341,12 @@ function Details({
         title: values.title?.trim() || undefined,
         streamDate: date || undefined,
         onEvent,
+        signal,
       }).catch((err) => {
-        if (err instanceof ChatUploadError) setCreated(err.slug)
+        if (err instanceof ChatUploadError) {
+          setCreated(err.slug)
+          changed()
+        }
         throw err
       })
       onEvent({

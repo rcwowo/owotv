@@ -1,6 +1,12 @@
 import { parseArgs } from 'node:util'
-import { loadConfig, loadConfigFile, updateConfigFile } from '../config'
-import { output, table } from '../output'
+import {
+  activeInstanceName,
+  assertInstanceName,
+  hasInstance,
+  loadConfigFile,
+  updateConfigFile,
+} from '../config'
+import { confirm, output, table } from '../output'
 import { runGroup, type CommandGroup } from './types'
 
 const jsonOnly = (argv: string[]) =>
@@ -13,7 +19,7 @@ const jsonOnly = (argv: string[]) =>
 async function requireInstance(name: string | undefined) {
   if (!name) throw new Error('Pass the instance name.')
   const file = await loadConfigFile()
-  if (!file.instances[name]) {
+  if (!hasInstance(file, name)) {
     throw new Error(
       `No instance "${name}". Run \`owotv instance list\` to see them.`,
     )
@@ -29,7 +35,7 @@ const commands: CommandGroup = {
       const { values } = jsonOnly(argv)
       const out = output(values.json)
       const file = await loadConfigFile()
-      const { instance: active } = await loadConfig()
+      const active = activeInstanceName(file)
       const rows = Object.entries(file.instances).map(([name, i]) => ({
         current: name === active ? '*' : '',
         name,
@@ -78,7 +84,8 @@ OWOTV_INSTANCE.`,
       const [from, to] = positionals.map((p) => p.trim())
       const file = await requireInstance(from)
       if (!to) throw new Error('Pass the new name.')
-      if (to !== from && file.instances[to]) {
+      assertInstanceName(to)
+      if (to !== from && hasInstance(file, to)) {
         throw new Error(`An instance called "${to}" already exists.`)
       }
       await updateConfigFile((f) => {
@@ -92,12 +99,20 @@ OWOTV_INSTANCE.`,
   },
   remove: {
     summary: 'Forget a saved instance and its token',
-    usage: 'owotv instance remove <name> [--json]',
+    usage: 'owotv instance remove <name> [--yes] [--json]',
     async run(argv) {
-      const { values, positionals } = jsonOnly(argv)
+      const { values, positionals } = parseArgs({
+        args: argv,
+        allowPositionals: true,
+        options: {
+          json: { type: 'boolean', default: false },
+          yes: { type: 'boolean', default: false },
+        },
+      })
       const out = output(values.json)
       const name = positionals[0]
       await requireInstance(name)
+      await confirm(`Remove "${name}" and its saved token?`, values.yes)
       const file = await updateConfigFile((f) => {
         delete f.instances[name!]
       })

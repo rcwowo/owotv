@@ -76,7 +76,7 @@ export type UpdateChannelInput = z.infer<typeof updateChannelInput>
 export const gameChapterInput = z.object({
   name: z.string().min(1).describe('Game name as shown on Twitch'),
   twitchGameId: twitchId.optional().describe('Twitch category id'),
-  coverUrl: z.url().optional().describe('Box art URL'),
+  coverUrl: imageUrl.optional().describe('Box art URL'),
   startS: z
     .number()
     .int()
@@ -91,8 +91,7 @@ export const createVodInput = z.object({
   streamDate,
   durationS,
   youtubeId,
-  thumbnailUrl: z
-    .url()
+  thumbnailUrl: imageUrl
     .optional()
     .describe('Defaults to the YouTube thumbnail'),
   sourceTwitchVodId: twitchId
@@ -116,7 +115,7 @@ export const updateVodInput = z
     streamDate,
     durationS,
     youtubeId,
-    thumbnailUrl: z.url().nullable(),
+    thumbnailUrl: imageUrl.nullable(),
   })
   .partial()
 export type UpdateVodInput = z.infer<typeof updateVodInput>
@@ -204,8 +203,7 @@ export const createEpisodeInput = z.object({
   youtubeId,
   airDate: streamDate.describe('Day the episode came out'),
   durationS,
-  thumbnailUrl: z
-    .url()
+  thumbnailUrl: imageUrl
     .optional()
     .describe('Defaults to the YouTube thumbnail'),
   sort: sortOrder.optional(),
@@ -219,7 +217,7 @@ export const updateEpisodeInput = z
     youtubeId,
     airDate: streamDate,
     durationS,
-    thumbnailUrl: z.url().nullable(),
+    thumbnailUrl: imageUrl.nullable(),
     position,
   })
   .partial()

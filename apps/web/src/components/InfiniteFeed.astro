@@ -61,6 +61,16 @@ const { src, page, hasMore, nextHref, noun, class: className } = Astro.props
 
 <script>
   let observers: IntersectionObserver[] = []
+  let controllers: AbortController[] = []
+
+  const locationKey = () => location.pathname + location.search
+
+  function teardown() {
+    controllers.forEach((c) => c.abort())
+    controllers = []
+    observers.forEach((o) => o.disconnect())
+    observers = []
+  }
 
   /** Items are cards, and a card's link says which item it is. */
   const keyOf = (el: Element) =>
@@ -86,6 +96,12 @@ const { src, page, hasMore, nextHref, noun, class: className } = Astro.props
       { rootMargin: '0px 0px 1200px 0px' },
     )
     observers.push(observer)
+    const controller = new AbortController()
+    controllers.push(controller)
+    const { signal } = controller
+    let pageKey = locationKey()
+    const isCurrent = () =>
+      !signal.aborted && feed.isConnected && locationKey() === pageKey
 
     async function load() {
       if (busy || more!.dataset.state === 'error') return
@@ -94,10 +110,13 @@ const { src, page, hasMore, nextHref, noun, class: className } = Astro.props
       try {
         const url = new URL(feed.dataset.src!, location.href)
         url.searchParams.set('page', String(page + 1))
-        const res = await fetch(url)
+        const res = await fetch(url, { signal })
+        if (!isCurrent()) return
         if (!res.ok) throw new Error(`Feed responded ${res.status}`)
+        const text = await res.text()
+        if (!isCurrent()) return
         const template = document.createElement('template')
-        template.innerHTML = await res.text()
+        template.innerHTML = text
         const batch = template.content.querySelector('[data-feed-page]')
         if (!batch) throw new Error('Feed sent no page')
 
@@ -120,6 +139,7 @@ const { src, page, hasMore, nextHref, noun, class: className } = Astro.props
         const here = new URL(location.href)
         here.searchParams.set('page', String(page))
         history.replaceState(history.state, '', here)
+        pageKey = locationKey()
         const next = new URL(link!.href)
         next.searchParams.set('page', String(page + 1))
         link!.href = next.href
@@ -136,6 +156,7 @@ const { src, page, hasMore, nextHref, noun, class: className } = Astro.props
         observer.unobserve(more!)
         observer.observe(more!)
       } catch (error) {
+        if (!isCurrent()) return
         console.error(error)
         more!.dataset.state = 'error'
       } finally {
@@ -162,10 +183,7 @@ const { src, page, hasMore, nextHref, noun, class: className } = Astro.props
 
   init()
   document.addEventListener('astro:page-load', init)
-  document.addEventListener('astro:before-swap', () => {
-    observers.forEach((o) => o.disconnect())
-    observers = []
-  })
+  document.addEventListener('astro:before-swap', teardown)
 </script>
 
 <style>

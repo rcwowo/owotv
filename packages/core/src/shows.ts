@@ -56,6 +56,9 @@ async function pickSlug(
   return slug
 }
 
+const seasonIdsOf = (db: Db, showId: number) =>
+  db.select({ id: seasons.id }).from(seasons).where(eq(seasons.showId, showId))
+
 const nextSort = (current: number | null | undefined) => (current ?? -1) + 1
 
 // Shows
@@ -145,12 +148,7 @@ export async function getApiShow(
     ? await db
         .select()
         .from(episodes)
-        .where(
-          inArray(
-            episodes.seasonId,
-            seasonRows.map((s) => s.id),
-          ),
-        )
+        .where(inArray(episodes.seasonId, seasonIdsOf(db, show.id)))
         .orderBy(asc(episodes.sort), asc(episodes.id))
     : []
   const apiSeasons: ApiSeason[] = seasonRows.map((season) => ({
@@ -250,16 +248,10 @@ export async function updateShow(
 /** Deletes a show with its seasons and episodes. */
 export async function deleteShow(db: Db, slug: string) {
   const show = await requireShow(db, slug)
-  const seasonIds = (
-    await db
-      .select({ id: seasons.id })
-      .from(seasons)
-      .where(eq(seasons.showId, show.id))
-  ).map((s) => s.id)
   await db.batch([
     db
       .delete(episodes)
-      .where(inArray(episodes.seasonId, seasonIds.length ? seasonIds : [-1])),
+      .where(inArray(episodes.seasonId, seasonIdsOf(db, show.id))),
     db.delete(seasons).where(eq(seasons.showId, show.id)),
     db.delete(shows).where(eq(shows.id, show.id)),
   ])

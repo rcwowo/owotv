@@ -424,17 +424,24 @@ const clearHref = href({
             aria-label="Pagination"
             class="flex items-center justify-center gap-1 pt-2"
           >
-            <a
-              href={href({ page: page - 1 })}
-              class={cn(
-                'page-link',
-                page === 1 && 'pointer-events-none opacity-40',
-              )}
-              aria-disabled={page === 1 ? 'true' : undefined}
-              aria-label="Previous page"
-            >
-              <Icon name="lucide:chevron-left" class="size-4" />
-            </a>
+            {page === 1 ? (
+              <span
+                class="page-link opacity-40"
+                aria-disabled="true"
+                aria-label="Previous page"
+                role="link"
+              >
+                <Icon name="lucide:chevron-left" class="size-4" />
+              </span>
+            ) : (
+              <a
+                href={href({ page: page - 1 })}
+                class="page-link"
+                aria-label="Previous page"
+              >
+                <Icon name="lucide:chevron-left" class="size-4" />
+              </a>
+            )}
             {pageWindow(page, lastPage).map((p) =>
               p === '…' ? (
                 <span class="px-2 text-muted-foreground">…</span>
@@ -448,17 +455,24 @@ const clearHref = href({
                 </a>
               ),
             )}
-            <a
-              href={href({ page: page + 1 })}
-              class={cn(
-                'page-link',
-                page === lastPage && 'pointer-events-none opacity-40',
-              )}
-              aria-disabled={page === lastPage ? 'true' : undefined}
-              aria-label="Next page"
-            >
-              <Icon name="lucide:chevron-right" class="size-4" />
-            </a>
+            {page === lastPage ? (
+              <span
+                class="page-link opacity-40"
+                aria-disabled="true"
+                aria-label="Next page"
+                role="link"
+              >
+                <Icon name="lucide:chevron-right" class="size-4" />
+              </span>
+            ) : (
+              <a
+                href={href({ page: page + 1 })}
+                class="page-link"
+                aria-label="Next page"
+              >
+                <Icon name="lucide:chevron-right" class="size-4" />
+              </a>
+            )}
           </nav>
         )}
       </div>

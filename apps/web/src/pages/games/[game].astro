@@ -71,7 +71,7 @@ const summary = filtered
 <Layout
   title={`${game} VODs`}
   description={`Archive of Twitch streams playing ${game}`}
-  image={coverUrl}
+  image={coverUrl || undefined}
   noindex={changed || page > 1}
 >
   <Container>

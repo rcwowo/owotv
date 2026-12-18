@@ -32,6 +32,8 @@ export const GAMES_PAGE_SIZE = 60
  */
 export const MAX_PAGES = 25
 
+export const MAX_FEED_PAGE = 10_000
+
 export const VOD_SORTS = {
   newest: 'Newest first',
   oldest: 'Oldest first',
@@ -52,7 +54,7 @@ export { SHOW_SORTS }
 
 export function readPage(params: URLSearchParams, max = MAX_PAGES) {
   const page = Number(params.get('page'))
-  return Number.isInteger(page) && page > 1 ? Math.min(page, max) : 1
+  return Number.isSafeInteger(page) && page > 1 ? Math.min(page, max) : 1
 }
 
 const readSlug = (params: URLSearchParams, key: string) =>

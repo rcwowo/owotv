@@ -1,3 +1,5 @@
+import { withTimeout } from './signal'
+
 export type YouTubeFetch = (
   url: string,
   init?: RequestInit,
@@ -62,7 +64,7 @@ export async function fetchYouTubeVideo(
         // Skips the EU cookie consent page.
         Cookie: 'CONSENT=YES+1',
       },
-      signal: opts.signal,
+      signal: withTimeout(opts.signal, 20_000),
     })
     if (res.ok) {
       const player = extractJsonAssignment(
@@ -90,7 +92,7 @@ export async function fetchYouTubeVideo(
 
   const res = await f(
     `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`,
-    { signal: opts.signal },
+    { signal: withTimeout(opts.signal, 20_000) },
   )
   if (!res.ok) {
     throw new Error(
@@ -99,7 +101,8 @@ export async function fetchYouTubeVideo(
         : `YouTube returned ${res.status} for ${id}`,
     )
   }
-  const data = (await res.json()) as { title?: string }
-  if (!data.title) throw new Error(`YouTube video ${id} not found`)
+  const data = (await res.json().catch(() => undefined)) as
+    { title?: string } | undefined
+  if (!data?.title) throw new Error(`YouTube video ${id} not found`)
   return { id, title: data.title }
 }

@@ -88,7 +88,7 @@ const showCommands: CommandGroup = {
       const out = output(values.json)
       if (!positionals[0]) throw new Error('Pass the show slug.')
       const show = await (await apiClient()).getShow(positionals[0])
-      out.result(show, () => printShow(out, show))
+      out.result(show, () => printShow({ ...out, log: console.log }, show))
       return 0
     },
   },

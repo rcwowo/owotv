@@ -122,7 +122,7 @@ test('downloadTwitchChat merges parallel ranges into a TwitchDownloader file', a
     },
   ])
   const b = chat.comments[1]!
-  expect(b.commenter.display_name).toBe('Viewer')
+  expect(b.commenter?.display_name).toBe('Viewer')
   expect(b.message.fragments).toEqual([
     { text: 'Kappa', emoticon: { emoticon_id: '25' } },
   ])
@@ -200,4 +200,41 @@ test('channelSyncFromTwitch returns nothing when already in sync', async () => {
       { fetch },
     ),
   ).toEqual({})
+})
+
+const failingComments =
+  (fails: (variables: Record<string, unknown>) => string | undefined) =>
+  (inner: TwitchFetch): TwitchFetch =>
+  async (url, init) => {
+    const body = JSON.parse(String(init?.body))
+    const message =
+      body.operationName === 'VideoCommentsByOffsetOrCursor'
+        ? fails(body.variables)
+        : undefined
+    return message ? Response.json({ errors: [{ message }] }) : inner(url, init)
+  }
+
+test('downloadTwitchChat fails when a middle range keeps erroring', async () => {
+  const fetch = failingComments((v) =>
+    v.contentOffsetSeconds === 54 ? 'service error' : undefined,
+  )(fakeTwitch)
+  await expect(
+    downloadTwitchChat('99', { connections: 3, fetch }),
+  ).rejects.toThrow('part of the chat')
+})
+
+test('downloadTwitchChat fails when the last range errors but chat goes on', async () => {
+  const fetch = failingComments((v) =>
+    v.contentOffsetSeconds === 108 ? 'service error' : undefined,
+  )(fakeTwitch)
+  await expect(
+    downloadTwitchChat('99', { connections: 3, fetch }),
+  ).rejects.toThrow('part of the chat')
+})
+
+test('downloadTwitchChat fails at once when Twitch retires the query', async () => {
+  const fetch = failingComments(() => 'PersistedQueryNotFound')(fakeTwitch)
+  await expect(downloadTwitchChat('99', { fetch })).rejects.toThrow(
+    'no longer accepts',
+  )
 })

@@ -128,14 +128,26 @@ Title, date, length, game chapters and channel come from Twitch or the chat file
       const slug = positionals[0]
       if (!slug) throw new Error('Pass the VOD slug.')
       const input: UpdateVodInput = {}
-      if (values.channel) input.channel = values.channel
-      if (values.title) input.title = values.title
-      if (values.date) input.streamDate = values.date
-      if (values.youtube) input.youtubeId = parseYouTubeId(values.youtube)
-      if (values.duration) input.durationS = parseDuration(values.duration)
-      if (values.thumbnail) {
+      const given = (flag: string, value: string | undefined) => {
+        if (value === undefined) return undefined
+        const trimmed = value.trim()
+        if (!trimmed) throw new Error(`--${flag} can’t be empty.`)
+        return trimmed
+      }
+      const channel = given('channel', values.channel)
+      const title = given('title', values.title)
+      const date = given('date', values.date)
+      const youtube = given('youtube', values.youtube)
+      const duration = given('duration', values.duration)
+      if (channel !== undefined) input.channel = channel
+      if (title !== undefined) input.title = title
+      if (date !== undefined) input.streamDate = date
+      if (youtube !== undefined) input.youtubeId = parseYouTubeId(youtube)
+      if (duration !== undefined) input.durationS = parseDuration(duration)
+      if (values.thumbnail !== undefined) {
+        const thumbnail = values.thumbnail.trim()
         input.thumbnailUrl =
-          values.thumbnail === 'none' ? null : values.thumbnail
+          !thumbnail || thumbnail === 'none' ? null : thumbnail
       }
       if (!Object.keys(input).length) throw new Error('Nothing to change.')
       const vod = await (await apiClient({ auth: true })).updateVod(slug, input)

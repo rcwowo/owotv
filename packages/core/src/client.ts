@@ -23,7 +23,11 @@ import type {
   SiteAssetExtension,
 } from '@owotv/shared'
 import { siteAssetTypes } from '@owotv/shared'
+import { withTimeout } from './signal'
 import { siteAssetFileName } from './site'
+
+const REQUEST_TIMEOUT_MS = 60_000
+const UPLOAD_TIMEOUT_MS = 5 * 60_000
 
 export class ApiRequestError extends Error {
   constructor(
@@ -49,7 +53,12 @@ export class ApiClient {
     this.baseUrl = baseUrl.replace(/\/+$/, '')
   }
 
-  private async request<T>(method: string, path: string, body?: Body) {
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: Body,
+    signal?: AbortSignal,
+  ) {
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (this.token) headers.Authorization = `Bearer ${this.token}`
     if (body) {
@@ -58,6 +67,7 @@ export class ApiClient {
 
     const url = `${this.baseUrl}/api${path}`
     let res: Response
+    let text: string
     try {
       res = await fetch(url, {
         method,
@@ -69,15 +79,20 @@ export class ApiClient {
             : 'bytes' in body
               ? body.bytes
               : JSON.stringify(body.json),
+        signal: withTimeout(
+          signal,
+          body && !('json' in body) ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
+        ),
       })
+      text = await res.text()
     } catch (err) {
+      if (signal?.aborted) throw err
       const cause = (err as Error & { cause?: Error }).cause
       throw new Error(
         `Could not reach ${url}: ${cause?.message ?? (err as Error).message}`,
       )
     }
     if (res.status === 204) return undefined as T
-    const text = await res.text()
     let data: unknown
     try {
       data = text ? JSON.parse(text) : undefined
@@ -234,17 +249,23 @@ export class ApiClient {
     return this.request<void>('DELETE', `/episodes/${encodeURIComponent(slug)}`)
   }
 
-  putEmoteSet(hash: string, body: string) {
-    return this.request<void>('PUT', `/emotes/${hash}`, { raw: body })
+  putEmoteSet(hash: string, body: string, signal?: AbortSignal) {
+    return this.request<void>('PUT', `/emotes/${hash}`, { raw: body }, signal)
   }
 
-  putChatSegment(slug: string, segment: number, body: string) {
+  /** Segments sent with `upload` don't replace the live chat until finalized. */
+  putChatSegment(
+    slug: string,
+    segment: number,
+    body: string,
+    opts: { upload?: string; signal?: AbortSignal } = {},
+  ) {
+    const q = opts.upload ? `?upload=${encodeURIComponent(opts.upload)}` : ''
     return this.request<void>(
       'PUT',
-      `/vods/${encodeURIComponent(slug)}/chat/${segment}`,
-      {
-        raw: body,
-      },
+      `/vods/${encodeURIComponent(slug)}/chat/${segment}${q}`,
+      { raw: body },
+      opts.signal,
     )
   }
 

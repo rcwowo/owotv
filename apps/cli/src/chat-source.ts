@@ -62,7 +62,7 @@ export async function downloadChat(
       }
     },
   })
-  if (live) return chat
+  if (live || !chat.comments.length) return chat
   await mkdir(chatCacheDir, { recursive: true })
   const tmp = `${path}.${process.pid}.${Date.now()}.tmp`
   await writeFile(tmp, JSON.stringify(chat))

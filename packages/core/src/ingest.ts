@@ -1,3 +1,4 @@
+import { newSlug } from '@owotv/db'
 import {
   buildChatArchive,
   type ApiChannel,
@@ -40,7 +41,7 @@ export function readChatFileMeta(chat: TwitchDownloaderChat): ChatFileMeta {
     if (!ch.gameDisplayName) continue
     chapters.push({
       name: ch.gameDisplayName,
-      startS: Math.round(ch.startMilliseconds / 1000),
+      startS: Math.max(0, Math.round(ch.startMilliseconds / 1000)),
       ...(ch.gameId ? { twitchGameId: ch.gameId } : {}),
       ...(ch.gameBoxArtUrl ? { coverUrl: boxArt(ch.gameBoxArtUrl) } : {}),
     })
@@ -90,28 +91,37 @@ export interface UploadChatOptions {
   emotes?: boolean
   twitchId?: string | null
   onEvent?: (event: IngestEvent) => void
+  signal?: AbortSignal
 }
 
 export async function uploadChat(
   client: ApiClient,
-  vod: Pick<ApiVod, 'slug' | 'durationS'>,
+  vod: Pick<ApiVod, 'slug' | 'durationS' | 'chatMessageCount'>,
   chat: TwitchDownloaderChat,
   opts: UploadChatOptions = {},
 ) {
   const emit = opts.onEvent ?? (() => {})
+  const { signal } = opts
+  signal?.throwIfAborted()
+  if (vod.chatMessageCount > 0 && !chat.comments.some((c) => c.commenter)) {
+    throw new Error(
+      `The new chat has no messages, so the current one was kept. Use \`owotv chat rm ${vod.slug}\` to remove it.`,
+    )
+  }
 
   let emoteSet: string | null = null
   if (opts.emotes !== false && opts.twitchId) {
     emit({ type: 'step', message: 'Snapshotting 7TV emotes' })
     try {
       const encoded = await encodeEmoteSet(
-        await fetchSevenTvEmotes(opts.twitchId),
+        await fetchSevenTvEmotes(opts.twitchId, { signal }),
       )
       if (encoded) {
-        await client.putEmoteSet(encoded.hash, encoded.body)
+        await client.putEmoteSet(encoded.hash, encoded.body, signal)
         emoteSet = encoded.hash
       }
     } catch (err) {
+      signal?.throwIfAborted()
       emit({
         type: 'warn',
         message: `7TV emotes skipped: ${(err as Error).message}`,
@@ -119,11 +129,19 @@ export async function uploadChat(
     }
   }
 
-  const archive = buildChatArchive(chat, { durationS: vod.durationS, emoteSet })
-  await client.deleteChat(vod.slug)
+  const upload = newSlug()
+  const archive = buildChatArchive(chat, {
+    durationS: vod.durationS,
+    emoteSet,
+    upload,
+  })
   let done = 0
   await mapLimit(archive.segments, 4, async (seg) => {
-    await client.putChatSegment(vod.slug, seg.segment, JSON.stringify(seg))
+    signal?.throwIfAborted()
+    await client.putChatSegment(vod.slug, seg.segment, JSON.stringify(seg), {
+      upload,
+      signal,
+    })
     emit({
       type: 'progress',
       label: 'Uploading chat',
@@ -131,6 +149,7 @@ export async function uploadChat(
       total: archive.segments.length,
     })
   })
+  signal?.throwIfAborted()
   const updated = await client.finalizeChat(vod.slug, archive.manifest)
   return { vod: updated, messageCount: archive.manifest.messageCount }
 }
@@ -152,6 +171,7 @@ export interface ImportVodOptions {
   timeZone?: string
   emotes?: boolean
   onEvent?: (event: IngestEvent) => void
+  signal?: AbortSignal
 }
 
 export async function importVod(
@@ -164,7 +184,12 @@ export async function importVod(
 
   const channels = await client.listChannels()
   const channel = opts.channel
-    ? channels.find((c) => c.slug === opts.channel)
+    ? (channels.find((c) => c.slug === opts.channel) ??
+      (await client.getChannel(opts.channel).catch((err) => {
+        if (err instanceof ApiRequestError && err.status === 404)
+          return undefined
+        throw err
+      })))
     : pickChannel(channels, meta)
   if (!channel) {
     throw new Error(
@@ -183,6 +208,7 @@ export async function importVod(
   if (!streamDate) throw new Error('The chat file has no date. Pass --date.')
   if (!durationS) throw new Error('The chat file has no video length.')
 
+  opts.signal?.throwIfAborted()
   emit({ type: 'step', message: `Creating VOD on ${channel.slug}` })
   let vod: ApiVod
   try {
@@ -209,6 +235,7 @@ export async function importVod(
       emotes: opts.emotes,
       twitchId: channel.twitchId,
       onEvent: emit,
+      signal: opts.signal,
     })
     return result
   } catch (err) {

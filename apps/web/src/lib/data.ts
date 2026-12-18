@@ -249,9 +249,13 @@ export type GameOrder = 'recent' | 'streams' | 'hours' | 'name'
 const gameOrderBy = (order: GameOrder = 'recent') => {
   switch (order) {
     case 'streams':
-      return [desc(count(vods.id)), desc(max(vods.streamedAt))]
+      return [desc(count(vods.id)), desc(max(vods.streamedAt)), asc(games.id)]
     case 'hours':
-      return [desc(sum(vods.durationS)), desc(max(vods.streamedAt))]
+      return [
+        desc(sum(vods.durationS)),
+        desc(max(vods.streamedAt)),
+        asc(games.id),
+      ]
     case 'name':
       return [asc(sql`${games.name} collate nocase`), asc(games.id)]
     default:

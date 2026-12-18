@@ -81,7 +81,11 @@ export function Vod({ slug }: { slug: string }) {
   const { pop, changed, revision, config, canWrite, me } = useApp()
   const client = useClient()
   const height = useBodyHeight(8)
-  const vod = useAsync(() => client.getVod(slug), [client, slug, revision])
+  const vod = useAsync(
+    () => client.getVod(slug),
+    [client, slug, revision],
+    [client, slug],
+  )
   const [mode, setMode] = useState<Mode>({ name: 'menu' })
   const task = useTask()
   const toast = useToast()
@@ -130,6 +134,7 @@ export function Vod({ slug }: { slug: string }) {
       const result = await uploadChat(client, v, chat, {
         twitchId: channel?.twitchId,
         onEvent,
+        signal,
       })
       onEvent({
         type: 'step',

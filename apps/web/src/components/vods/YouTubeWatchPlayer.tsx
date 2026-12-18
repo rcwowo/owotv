@@ -3,7 +3,7 @@ import {
   getYouTubePlayerElementId,
   loadYouTubeAPI,
 } from '@/lib/youtube-api'
-import { watchPlayerStore } from '@/lib/watch-player-store'
+import { resolveStartTime, watchPlayerStore } from '@/lib/watch-player-store'
 import {
   readProgress,
   resumePosition,
@@ -29,17 +29,21 @@ export default function YouTubeWatchPlayer({
   useEffect(() => {
     if (!youtubeId) return
 
-    // A time in the link wins over where the viewer left off.
-    const resumeAt =
-      getTimecodeFromUrl() === null
-        ? resumePosition(readProgress(), vod.slug)
-        : null
+    const urlTime = getTimecodeFromUrl()
+    const startAt = resolveStartTime(
+      urlTime,
+      urlTime === null ? resumePosition(readProgress(), vod.slug) : null,
+    )
+    const vodKey = vod.slug
+    watchPlayerStore.begin(vodKey, startAt)
 
     // Nothing is saved until the video has played, so opening a VOD (or a
     // link with a time in it) and leaving right away changes nothing.
     let played = false
     const save = () => {
-      if (played) saveProgress(vod, watchPlayerStore.getCurrentTime())
+      if (!played) return
+      const time = watchPlayerStore.getCurrentTimeFor(vodKey)
+      if (time !== null) saveProgress(vod, time)
     }
     const saveTimer = window.setInterval(save, SAVE_INTERVAL_MS)
     const onHide = () => {
@@ -62,8 +66,6 @@ export default function YouTubeWatchPlayer({
         return false
       }
 
-      watchPlayerStore.destroy()
-
       const player = createYouTubePlayer(elementId, youtubeId, {
         onReady: () => {
           if (!cancelled) {
@@ -84,27 +86,37 @@ export default function YouTubeWatchPlayer({
       })
 
       watchPlayerStore.setPlayer(player)
-      // Applied once the player is ready.
-      if (resumeAt) watchPlayerStore.seekTo(resumeAt)
       return true
     }
 
+    let retryTimer: number | undefined
+
+    const scheduleRetry = () => {
+      if (cancelled) return
+      retryTimer = window.setTimeout(attemptInitialization, retryInterval)
+    }
+
     const attemptInitialization = async () => {
-      if (cancelled || attempts >= maxAttempts) {
-        if (attempts >= maxAttempts) {
-          console.error(
-            '[YouTubeWatchPlayer] Max initialization attempts reached',
-          )
-        }
+      retryTimer = undefined
+      if (cancelled) return
+      if (attempts >= maxAttempts) {
+        console.error(
+          '[YouTubeWatchPlayer] Max initialization attempts reached',
+        )
         return
       }
 
       attempts++
-      await loadYouTubeAPI()
-
-      if (!initPlayer()) {
-        window.setTimeout(attemptInitialization, retryInterval)
+      try {
+        await loadYouTubeAPI()
+      } catch (error) {
+        console.error('[YouTubeWatchPlayer] Failed to load YouTube API:', error)
+        scheduleRetry()
+        return
       }
+
+      if (cancelled) return
+      if (!initPlayer()) scheduleRetry()
     }
 
     attemptInitialization()
@@ -115,6 +127,7 @@ export default function YouTubeWatchPlayer({
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', save)
       cancelled = true
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer)
       watchPlayerStore.destroy()
     }
   }, [youtubeId, vod.slug])

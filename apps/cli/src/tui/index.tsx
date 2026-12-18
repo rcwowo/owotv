@@ -158,6 +158,7 @@ function App({ initial }: { initial: CliConfig }) {
     async () => (client && config.token ? client.whoami() : null),
     // A channel rename changes the slug /me reports.
     [client, revision],
+    [client],
   )
 
   const openTab = useCallback((next: Tab) => {

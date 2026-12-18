@@ -30,7 +30,7 @@
     "db:generate": "bun --filter @owotv/db generate",
     "db:migrate:local": "bun --filter @owotv/web db:migrate:local",
     "db:migrate:remote": "bun --filter @owotv/web db:migrate:remote",
-    "test": "bun --filter \"./packages/*\" --filter \"./apps/web\" test",
+    "test": "bun --filter \"./packages/*\" --filter \"./apps/web\" --filter \"./apps/cli\" test",
     "typecheck": "bun --filter \"./packages/*\" --filter \"./apps/*\" typecheck",
     "owotv": "node --experimental-ffi --disable-warning=ExperimentalWarning apps/cli/bin/owotv.js"
   },

@@ -1,3 +1,4 @@
+import { takeInstanceFlag, wantsJson } from './args'
 import { channel } from './commands/channel'
 import { chat } from './commands/chat'
 import { instance } from './commands/instance'
@@ -30,28 +31,23 @@ ${Object.entries(commands)
 
 Run \`owotv\` with no command (or \`owotv tui\`) for the interactive TUI.
 Run \`owotv <command> --help\` for details.
-Add \`--instance <name>\` to any command to use a saved instance other than the current one.`
+Add \`--instance <name>\` to any command to use a saved instance other than the current one.
+It takes priority over OWOTV_URL, OWOTV_TOKEN and OWOTV_INSTANCE.`
 
-/** Pulls `--instance <name>` out of the arguments, wherever it appears. */
-function takeInstanceFlag(args: string[]) {
-  const rest: string[] = []
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i]!
-    if (arg === '--instance') {
-      const value = args[++i]
-      if (!value) {
-        console.error('error: --instance needs a name')
-        process.exit(1)
-      }
-      process.env.OWOTV_INSTANCE = value
-    } else if (arg.startsWith('--instance=')) {
-      process.env.OWOTV_INSTANCE = arg.slice('--instance='.length)
-    } else rest.push(arg)
-  }
-  return rest
+function fail(message: string, json: boolean): never {
+  if (json) console.log(JSON.stringify({ error: message }))
+  else console.error(`error: ${message}`)
+  process.exit(1)
 }
 
-const [name, ...rest] = takeInstanceFlag(process.argv.slice(2))
+const rawArgs = process.argv.slice(2)
+let args: string[] = []
+try {
+  args = takeInstanceFlag(rawArgs)
+} catch (err) {
+  fail(errorMessage(err), wantsJson(rawArgs))
+}
+const [name, ...rest] = args
 const command = name ? commands[name as keyof typeof commands] : undefined
 
 const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY)
@@ -75,11 +71,5 @@ if (!command) {
 try {
   process.exit(await command.run(rest))
 } catch (err) {
-  const message = errorMessage(err)
-  if (rest.includes('--json')) {
-    console.log(JSON.stringify({ error: message }))
-  } else {
-    console.error(`error: ${message}`)
-  }
-  process.exit(1)
+  fail(errorMessage(err), wantsJson(rest))
 }

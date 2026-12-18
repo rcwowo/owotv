@@ -91,6 +91,19 @@ describe('buildChatArchive', () => {
     expect(first!.user.name).toBe('A')
   })
 
+  test('skips deleted accounts and clamps early messages', () => {
+    const { manifest, segments } = buildChatArchive({
+      comments: [
+        comment(-4, 'a', 'early'),
+        { ...comment(2, 'b', 'gone'), commenter: null },
+      ],
+    })
+    expect(manifest.messageCount).toBe(1)
+    expect(segments[0]!.messages[0]![0]).toBe(0)
+    chatManifest.parse(manifest)
+    for (const s of segments) chatSegment.parse(s)
+  })
+
   test('handles an empty chat', () => {
     const { manifest, segments } = buildChatArchive({ comments: [] })
     expect(manifest.segments).toEqual([0])

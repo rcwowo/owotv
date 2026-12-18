@@ -20,13 +20,21 @@ export interface Store {
   bucket: BucketLike
 }
 
+const MAX_KEYS_PER_DELETE = 1000
+
+export async function deleteKeys(bucket: BucketLike, keys: string[]) {
+  for (let i = 0; i < keys.length; i += MAX_KEYS_PER_DELETE) {
+    await bucket.delete(keys.slice(i, i + MAX_KEYS_PER_DELETE))
+  }
+}
+
 export async function deletePrefix(bucket: BucketLike, prefix: string) {
   let cursor: string | undefined
   let deleted = 0
   do {
     const page = await bucket.list({ prefix, cursor })
     const keys = page.objects.map((o) => o.key)
-    if (keys.length) await bucket.delete(keys)
+    await deleteKeys(bucket, keys)
     deleted += keys.length
     cursor = page.truncated ? page.cursor : undefined
   } while (cursor)
@@ -40,10 +48,16 @@ export async function mapLimit<T, R>(
 ): Promise<R[]> {
   const results = new Array<R>(items.length)
   let next = 0
+  let failed = false
   const worker = async () => {
-    while (next < items.length) {
+    while (!failed && next < items.length) {
       const i = next++
-      results[i] = await fn(items[i]!, i)
+      try {
+        results[i] = await fn(items[i]!, i)
+      } catch (err) {
+        failed = true
+        throw err
+      }
     }
   }
   await Promise.all(

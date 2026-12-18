@@ -6,7 +6,9 @@ import type {
   TwitchDownloaderComment,
   UpdateChannelInput,
 } from '@owotv/shared'
+import { withTimeout } from './signal'
 
+const REQUEST_TIMEOUT_MS = 30_000
 const GQL_URL = 'https://gql.twitch.tv/gql'
 const WEB_CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko'
 const COMMENTS_CLIENT_ID = 'kd1unb4b3q4t58fwlpcbzcbnm76a8fp'
@@ -93,6 +95,8 @@ export function parseTwitchVodId(input: string) {
 }
 
 export class TwitchGqlError extends Error {}
+/** Twitch no longer knows the saved query, so retrying can't help. */
+export class TwitchQueryError extends Error {}
 
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -118,12 +122,17 @@ async function gql<T>(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
-    signal: opts.signal,
+    signal: withTimeout(opts.signal, REQUEST_TIMEOUT_MS),
   })
   if (!res.ok) throw new Error(`Twitch returned ${res.status}`)
   const json = (await res.json()) as {
     data?: T
     errors?: Array<{ message: string }>
+  }
+  if (json.errors?.some((e) => /persisted\s*query/i.test(e.message))) {
+    throw new TwitchQueryError(
+      'Twitch no longer accepts the query owoTV uses. Check for an owoTV update.',
+    )
   }
   if (json.errors?.length) {
     throw new TwitchGqlError(
@@ -152,19 +161,41 @@ export async function fetchTwitchVideo(
 
 export async function fetchTwitchChapters(
   video: TwitchVideo,
-  opts: { fetch?: TwitchFetch; signal?: AbortSignal } = {},
+  opts: {
+    fetch?: TwitchFetch
+    signal?: AbortSignal
+    onUnavailable?: (message: string) => void
+  } = {},
 ): Promise<TwitchDownloaderChapter[]> {
-  const data = await gql<GqlChapters>(
-    {
-      operationName: 'VideoPlayer_ChapterSelectButtonVideo',
-      variables: { videoID: video.id },
-      extensions: { persistedQuery: { version: 1, sha256Hash: CHAPTERS_HASH } },
-    },
-    opts,
-  ).catch((err) => {
-    if (err instanceof TwitchGqlError) return undefined
-    throw err
-  })
+  const load = () =>
+    gql<GqlChapters>(
+      {
+        operationName: 'VideoPlayer_ChapterSelectButtonVideo',
+        variables: { videoID: video.id },
+        extensions: {
+          persistedQuery: { version: 1, sha256Hash: CHAPTERS_HASH },
+        },
+      },
+      opts,
+    )
+  const data = await load()
+    .catch(async (err) => {
+      if (!(err instanceof TwitchGqlError)) throw err
+      await sleep(1000, opts.signal)
+      return load()
+    })
+    .catch((err) => {
+      if (
+        !(err instanceof TwitchGqlError) &&
+        !(err instanceof TwitchQueryError)
+      ) {
+        throw err
+      }
+      opts.onUnavailable?.(
+        `Couldn’t read the game chapters, so only the main game is used (${err.message})`,
+      )
+      return undefined
+    })
 
   const chapters: TwitchDownloaderChapter[] = []
   for (const { node } of data?.video?.moments?.edges ?? []) {
@@ -243,6 +274,14 @@ function toComment(c: GqlComment): TwitchDownloaderComment | undefined {
   }
 }
 
+interface ChatRange {
+  comments: TwitchDownloaderComment[]
+  /** Twitch kept failing on the first page, as it does past the last message. */
+  unavailable: boolean
+  /** Messages were seen at or after the end of this range. */
+  continues: boolean
+}
+
 async function downloadRange(
   videoId: string,
   start: number,
@@ -250,10 +289,11 @@ async function downloadRange(
   toEnd: boolean,
   opts: DownloadChatOptions,
   report: (latest: number, added: number) => void,
-) {
+): Promise<ChatRange> {
   const comments: TwitchDownloaderComment[] = []
   let cursor: string | undefined
   let failures = 0
+  let continues = false
 
   for (;;) {
     let page: GqlCommentPage
@@ -279,8 +319,9 @@ async function downloadRange(
       }
     } catch (err) {
       if (opts.signal?.aborted) throw err
-      if (!cursor && err instanceof TwitchGqlError && failures >= 1) {
-        return comments
+      if (err instanceof TwitchQueryError) throw err
+      if (!cursor && err instanceof TwitchGqlError && failures >= 2) {
+        return { comments, unavailable: true, continues: false }
       }
       if (++failures > 10) throw err
       opts.onEvent?.({
@@ -306,11 +347,16 @@ async function downloadRange(
       }
     }
     report(latest, added)
+    continues ||= !toEnd && latest >= end
     if (!pageInfo.hasNextPage || !edges.length) break
     if (!toEnd && latest >= end) break
-    cursor = edges.at(-1)!.cursor
+    const next = edges.at(-1)!.cursor
+    if (!next || next === cursor) {
+      throw new Error('Twitch stopped sending chat partway through. Try again.')
+    }
+    cursor = next
   }
-  return comments
+  return { comments, unavailable: false, continues }
 }
 
 function adjustOffsets(
@@ -337,7 +383,11 @@ export async function downloadTwitchChat(
   const id = parseTwitchVodId(input)
   const video = await fetchTwitchVideo(id, opts)
   opts.onEvent?.({ type: 'video', video })
-  const chapters = await fetchTwitchChapters(video, opts)
+  const chapters = await fetchTwitchChapters(video, {
+    fetch: opts.fetch,
+    signal: opts.signal,
+    onUnavailable: (message) => opts.onEvent?.({ type: 'retry', message }),
+  })
 
   const length = Math.max(1, video.lengthSeconds)
   const connections = Math.max(
@@ -386,9 +436,19 @@ export async function downloadTwitchChat(
     }),
   )
 
+  const gap = ranges.some(
+    (range, i) =>
+      range.unavailable &&
+      (ranges[i - 1]?.continues ||
+        ranges.slice(i + 1).some((later) => later.comments.length > 0)),
+  )
+  if (gap) {
+    throw new Error('Twitch failed to send part of the chat. Try again.')
+  }
+
   const seen = new Set<string>()
   const comments = ranges
-    .flat()
+    .flatMap((range) => range.comments)
     .filter((c) => !seen.has(c._id!) && seen.add(c._id!))
     .sort((a, b) => a.content_offset_seconds - b.content_offset_seconds)
   adjustOffsets(comments, video.createdAt)

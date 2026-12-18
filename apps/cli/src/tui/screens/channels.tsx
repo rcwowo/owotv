@@ -11,7 +11,7 @@ import {
   type ChannelLink,
   type UpdateChannelInput,
 } from '@owotv/shared'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../../output'
 import {
   ConfirmPopup,
@@ -61,9 +61,18 @@ function useChannelDelete(onDeleted: () => void) {
   const { changed } = useApp()
   const task = useTask()
   const [step, setStep] = useState<DeleteStep>({ name: 'idle' })
+  const request = useRef(0)
+
+  useEffect(
+    () => () => {
+      request.current++
+    },
+    [],
+  )
 
   const active = step.name !== 'idle'
   const close = () => {
+    request.current++
     task.reset()
     setStep({ name: 'idle' })
   }
@@ -88,9 +97,11 @@ function useChannelDelete(onDeleted: () => void) {
   )
 
   const start = (channel: ApiChannel) => {
+    const id = ++request.current
     setStep({ name: 'check', channel })
     listChannelContent(client, channel.slug).then(
-      ({ vods, shows }) =>
+      ({ vods, shows }) => {
+        if (request.current !== id) return
         setStep(
           vods.length || shows.length
             ? {
@@ -100,8 +111,12 @@ function useChannelDelete(onDeleted: () => void) {
                 showCount: shows.length,
               }
             : { name: 'confirm', channel, vodCount: 0, showCount: 0 },
-        ),
-      (err) => setStep({ name: 'check', channel, error: errorMessage(err) }),
+        )
+      },
+      (err) => {
+        if (request.current !== id) return
+        setStep({ name: 'check', channel, error: errorMessage(err) })
+      },
     )
   }
 
@@ -424,6 +439,7 @@ export function Channel({ slug }: { slug: string }) {
   const channel = useAsync(
     () => client.getChannel(slug),
     [client, slug, revision],
+    [client, slug],
   )
   const [mode, setMode] = useState<DetailMode>({ name: 'menu' })
   const toast = useToast()

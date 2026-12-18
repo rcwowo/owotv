@@ -40,6 +40,10 @@ export function EpisodePlaylist({
         variant="outline"
         size="icon"
         className="border-border/60 bg-card absolute top-4 -left-2.5 z-10 size-6 cursor-pointer shadow-sm"
+        aria-label={
+          isCollapsed ? 'Expand episode list' : 'Collapse episode list'
+        }
+        aria-expanded={!isCollapsed}
         onClick={() => setIsCollapsed(!isCollapsed)}
       >
         {isCollapsed ? (

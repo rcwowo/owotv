@@ -54,6 +54,7 @@ import {
   updateShowInput,
   chatManifestKey,
   chatSegmentKey,
+  chatUploadId,
   createVodInput,
   emoteSet,
   emoteSetKey,
@@ -98,6 +99,26 @@ app.use(async (c, next) => {
   await next()
 })
 
+function isUniqueViolation(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  return (
+    err.message.includes('UNIQUE constraint failed') ||
+    isUniqueViolation(err.cause)
+  )
+}
+
+function intQuery(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+) {
+  const n = raw?.trim() ? Number(raw) : fallback
+  return Number.isFinite(n)
+    ? Math.min(Math.max(Math.trunc(n), min), max)
+    : fallback
+}
+
 app.onError((err, c) => {
   if (err instanceof HttpError)
     return c.json({ error: err.message }, err.status)
@@ -118,6 +139,9 @@ app.onError((err, c) => {
   }
   if (err instanceof ZodError) {
     return c.json({ error: 'Invalid request body', issues: err.issues }, 400)
+  }
+  if (isUniqueViolation(err)) {
+    return c.json({ error: 'That is already in use' }, 409)
   }
   console.error(err)
   return c.json({ error: 'Internal error' }, 500)
@@ -191,10 +215,11 @@ async function serveObject(
 }
 
 async function readLimitedBody(c: Context<ApiEnv>, limit: number) {
-  const declared = Number(c.req.header('Content-Length'))
-  if (!Number.isInteger(declared) || declared < 0) {
+  const header = c.req.header('Content-Length') ?? ''
+  if (!/^\d+$/.test(header)) {
     throw new HttpError(411, 'Content-Length is required')
   }
+  const declared = Number(header)
   if (declared > limit) throw new HttpError(413, 'Request body is too large')
   const body = await c.req.arrayBuffer()
   if (body.byteLength > limit) {
@@ -229,6 +254,19 @@ app.get('/chat/:vod{[0-9a-z]+}/:file{(manifest|[0-9]+)\\.json}', (c) => {
     'public, max-age=300, stale-while-revalidate=86400',
   )
 })
+
+app.get(
+  '/chat/:vod{[0-9a-z]+}/:upload{[0-9a-z]+}/:file{[0-9]+\\.json}',
+  (c) => {
+    const { vod, upload, file } = c.req.param()
+    return serveObject(
+      c.env.BUCKET,
+      chatSegmentKey(vod, Number(file.replace('.json', '')), upload),
+      c.req.raw,
+      'public, max-age=300, stale-while-revalidate=86400',
+    )
+  },
+)
 
 app.get('/emotes/:file{[0-9a-f]{16}\\.json}', (c) =>
   serveObject(
@@ -370,6 +408,15 @@ app.patch('/channels/:slug', requireRole('admin'), async (c) => {
   if (!channel) throw new NotFoundError(`No channel "${c.req.param('slug')}"`)
   assertChannelAccess(c.var.token, channel.id)
   const input = updateChannelInput.parse(await readJson(c))
+  if (c.var.token.channelId !== null && input.slug) {
+    const owner = await findChannel(db, input.slug)
+    if (owner && owner.id !== channel.id) {
+      throw new ConflictError(
+        `"${input.slug}" belongs to channel "${owner.slug}"`,
+        owner.slug,
+      )
+    }
+  }
   const updated = await updateChannel(db, channel, input)
   purge(c, CONTENT_CACHE_TAG)
   return c.json(updated)
@@ -398,8 +445,8 @@ app.get('/vods', async (c) => {
   const slug = c.req.query('channel')
   const channel = slug ? await findChannel(db, slug) : undefined
   if (slug && !channel) throw new NotFoundError(`No channel "${slug}"`)
-  const limit = Math.min(Math.max(Number(c.req.query('limit')) || 50, 1), 500)
-  const offset = Math.min(Math.max(Number(c.req.query('offset')) || 0, 0), 1e5)
+  const limit = intQuery(c.req.query('limit'), 50, 1, 500)
+  const offset = intQuery(c.req.query('offset'), 0, 0, 1e5)
   return c.json(
     await listApiVods(db, { channelId: channel?.id, limit, offset }),
   )
@@ -560,9 +607,10 @@ app.put(
   async (c) => {
     const slug = c.req.param('slug')
     await vodForWrite(c, slug)
+    const upload = chatUploadId.optional().parse(c.req.query('upload'))
     const body = await readLimitedBody(c, MAX_CHAT_SEGMENT_BYTES)
     await c.env.BUCKET.put(
-      chatSegmentKey(slug, Number(c.req.param('segment'))),
+      chatSegmentKey(slug, Number(c.req.param('segment')), upload),
       body,
       { httpMetadata: { contentType: 'application/json' } },
     )

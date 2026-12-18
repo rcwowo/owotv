@@ -118,7 +118,9 @@ With only a login, the name, Twitch id and avatar are looked up on Twitch.`,
       const out = output(values.json)
       if (!positionals[0]) throw new Error('Pass the channel’s slug.')
       const channel = await (await apiClient()).getChannel(positionals[0])
-      out.result(channel, () => printChannel(out, channel))
+      out.result(channel, () =>
+        printChannel({ ...out, log: console.log }, channel),
+      )
       return 0
     },
   },

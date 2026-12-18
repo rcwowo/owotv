@@ -12,7 +12,8 @@ export interface TwitchDownloaderComment {
   _id?: string
   created_at?: string
   content_offset_seconds: number
-  commenter: { display_name: string; name: string; _id?: string }
+  /** Missing for deleted accounts. */
+  commenter: { display_name: string; name: string; _id?: string } | null
   message: {
     body: string
     user_color?: string | null
@@ -53,6 +54,7 @@ export interface BuildChatArchiveOptions {
   durationS?: number
   segmentSeconds?: number
   emoteSet?: string | null
+  upload?: string
 }
 
 function toFragments(c: TwitchDownloaderComment): ChatFragment[] {
@@ -75,9 +77,19 @@ export function buildChatArchive(
   chat: TwitchDownloaderChat,
   opts: BuildChatArchiveOptions = {},
 ): ChatArchive {
-  const comments = [...chat.comments].sort(
-    (a, b) => a.content_offset_seconds - b.content_offset_seconds,
-  )
+  const comments = chat.comments
+    .flatMap((c) =>
+      c.commenter
+        ? [
+            {
+              ...c,
+              commenter: c.commenter,
+              content_offset_seconds: Math.max(0, c.content_offset_seconds),
+            },
+          ]
+        : [],
+    )
+    .sort((a, b) => a.content_offset_seconds - b.content_offset_seconds)
   const lastOffset = comments.at(-1)?.content_offset_seconds ?? 0
   const durationS = Math.ceil(
     opts.durationS ?? chat.video?.length ?? lastOffset,
@@ -141,6 +153,7 @@ export function buildChatArchive(
       messageCount: comments.length,
       segments: counts,
       emoteSet: opts.emoteSet ?? null,
+      ...(opts.upload ? { upload: opts.upload } : {}),
     },
     segments: [...built.values()]
       .map((e) => e.seg)

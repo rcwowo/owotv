@@ -5,7 +5,7 @@ import type {
   UpdateEpisodeInput,
   UpdateShowInput,
 } from '@owotv/shared'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { formatLength, youtubeIdFrom } from '../../commands/show'
 import { errorMessage } from '../../output'
 import {
@@ -119,7 +119,7 @@ export function Shows() {
   const client = useClient()
   const { push, pop, revision, changed, canWrite, me } = useApp()
   const shows = useAsync(() => client.listShows(), [client, revision])
-  const channels = useAsync(() => client.listChannels(), [client])
+  const channels = useAsync(() => client.listChannels(), [client, revision])
   const [mode, setMode] = useState<ShowsMode>({ name: 'list' })
   const [cursor, setCursor] = useState(0)
   const [formFocus, setFormFocus] = useState(0)
@@ -130,8 +130,10 @@ export function Shows() {
   useKeys(
     (input, key) => {
       if (key.escape && !filter.filter) pop()
-      else if (input === 'r') shows.reload()
-      else if (input === 'n' && canWrite()) startAdd()
+      else if (input === 'r') {
+        shows.reload()
+        channels.reload()
+      } else if (input === 'n' && canWrite()) startAdd()
     },
     { isActive: mode.name === 'list' && !filter.filtering },
   )
@@ -340,16 +342,21 @@ type ShowMode =
   | { name: 'field'; key: ShowField }
   | { name: 'addSeason' }
   | { name: 'move'; busy?: boolean; error?: string }
-  | { name: 'delete' }
+  | { name: 'delete'; busy?: boolean; error?: string }
 
 export function Show({ slug }: { slug: string }) {
   const client = useClient()
   const { push, pop, replace, revision, changed, canWrite, me, config } =
     useApp()
-  const show = useAsync(() => client.getShow(slug), [client, slug, revision])
+  const show = useAsync(
+    () => client.getShow(slug),
+    [client, slug, revision],
+    [client, slug],
+  )
   const [mode, setMode] = useState<ShowMode>({ name: 'menu' })
   const [cursor, setCursor] = useState(0)
   const [listKey, setListKey] = useState(0)
+  const inflight = useRef(false)
   const toast = useToast()
   const height = useBodyHeight(6)
 
@@ -361,14 +368,20 @@ export function Show({ slug }: { slug: string }) {
     const season = s.seasons[index]
     const to = index + by
     if (!season || to < 0 || to >= s.seasons.length) return
+    if (inflight.current) return
+    inflight.current = true
     client.updateSeason(s.slug, season.slug, { position: to }).then(
       () => {
+        inflight.current = false
         setCursor(to)
         setListKey((k) => k + 1)
         changed()
         toast.show('Saved')
       },
-      (err) => setMode({ name: 'menu', error: errorMessage(err) }),
+      (err) => {
+        inflight.current = false
+        setMode({ name: 'menu', error: errorMessage(err) })
+      },
     )
   }
 
@@ -513,16 +526,25 @@ export function Show({ slug }: { slug: string }) {
         title="Delete show"
         confirmLabel="delete"
         destructive
+        busy={mode.busy}
+        busyLabel="Deleting"
+        error={mode.error}
         message={`Delete “${s.name}” with ${plural(s.seasonCount, 'season')} and ${plural(s.episodeCount, 'episode')}?`}
-        onYes={() =>
+        onYes={() => {
+          if (inflight.current) return
+          inflight.current = true
+          setMode({ name: 'delete', busy: true })
           client.deleteShow(s.slug).then(
             () => {
               changed()
               pop()
             },
-            (err) => setMode({ name: 'menu', error: errorMessage(err) }),
+            (err) => {
+              inflight.current = false
+              setMode({ name: 'delete', error: errorMessage(err) })
+            },
           )
-        }
+        }}
         onNo={() => setMode({ name: 'menu' })}
       />
     ) : null
@@ -595,16 +617,21 @@ type SeasonMode =
       error?: string
     }
   | { name: 'rename' }
-  | { name: 'delete' }
+  | { name: 'delete'; busy?: boolean; error?: string }
 
 export function Season({ show, season }: { show: string; season: string }) {
   const client = useClient()
   const { push, pop, revision, changed, canWrite } = useApp()
-  const data = useAsync(() => client.getShow(show), [client, show, revision])
+  const data = useAsync(
+    () => client.getShow(show),
+    [client, show, revision],
+    [client, show],
+  )
   const [mode, setMode] = useState<SeasonMode>({ name: 'menu' })
   const [cursor, setCursor] = useState(0)
   const [listKey, setListKey] = useState(0)
   const [formFocus, setFormFocus] = useState(0)
+  const inflight = useRef(false)
   const toast = useToast()
   const height = useBodyHeight(4)
 
@@ -617,14 +644,20 @@ export function Season({ show, season }: { show: string; season: string }) {
     const ep = current.episodes[index]
     const to = index + by
     if (!ep || to < 0 || to >= current.episodes.length) return
+    if (inflight.current) return
+    inflight.current = true
     client.updateEpisode(ep.slug, { position: to }).then(
       () => {
+        inflight.current = false
         setCursor(to)
         setListKey((k) => k + 1)
         changed()
         toast.show('Saved')
       },
-      (err) => setMode({ name: 'menu', error: errorMessage(err) }),
+      (err) => {
+        inflight.current = false
+        setMode({ name: 'menu', error: errorMessage(err) })
+      },
     )
   }
 
@@ -836,16 +869,25 @@ export function Season({ show, season }: { show: string; season: string }) {
         title="Delete season"
         confirmLabel="delete"
         destructive
+        busy={mode.busy}
+        busyLabel="Deleting"
+        error={mode.error}
         message={`Delete “${current.title}” and its ${plural(current.episodes.length, 'episode')}?`}
-        onYes={() =>
+        onYes={() => {
+          if (inflight.current) return
+          inflight.current = true
+          setMode({ name: 'delete', busy: true })
           client.deleteSeason(s.slug, current.slug).then(
             () => {
               changed()
               pop()
             },
-            (err) => setMode({ name: 'menu', error: errorMessage(err) }),
+            (err) => {
+              inflight.current = false
+              setMode({ name: 'delete', error: errorMessage(err) })
+            },
           )
-        }
+        }}
         onNo={() => setMode({ name: 'menu' })}
       />
     ) : null
@@ -921,17 +963,22 @@ type EpisodeMode =
   | { name: 'menu'; error?: string }
   | { name: 'field'; key: EpisodeField }
   | { name: 'season'; busy?: boolean; error?: string }
-  | { name: 'delete' }
+  | { name: 'delete'; busy?: boolean; error?: string }
 
 export function Episode({ slug }: { slug: string }) {
   const client = useClient()
   const { pop, revision, changed, canWrite, config } = useApp()
-  const data = useAsync(async () => {
-    const episode = await client.getEpisode(slug)
-    const show: ApiShow = await client.getShow(episode.show)
-    return { episode, show }
-  }, [client, slug, revision])
+  const data = useAsync(
+    async () => {
+      const episode = await client.getEpisode(slug)
+      const show: ApiShow = await client.getShow(episode.show)
+      return { episode, show }
+    },
+    [client, slug, revision],
+    [client, slug],
+  )
   const [mode, setMode] = useState<EpisodeMode>({ name: 'menu' })
+  const inflight = useRef(false)
   const toast = useToast()
   const height = useBodyHeight(8)
 
@@ -1044,16 +1091,25 @@ export function Episode({ slug }: { slug: string }) {
         title="Delete episode"
         confirmLabel="delete"
         destructive
+        busy={mode.busy}
+        busyLabel="Deleting"
+        error={mode.error}
         message={`Delete episode “${e.title}”?`}
-        onYes={() =>
+        onYes={() => {
+          if (inflight.current) return
+          inflight.current = true
+          setMode({ name: 'delete', busy: true })
           client.deleteEpisode(slug).then(
             () => {
               changed()
               pop()
             },
-            (err) => setMode({ name: 'menu', error: errorMessage(err) }),
+            (err) => {
+              inflight.current = false
+              setMode({ name: 'delete', error: errorMessage(err) })
+            },
           )
-        }
+        }}
         onNo={() => setMode({ name: 'menu' })}
       />
     ) : null

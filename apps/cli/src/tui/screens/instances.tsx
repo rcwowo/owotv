@@ -1,5 +1,5 @@
 import { ApiClient } from '@owotv/core'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   instanceNameFor,
   loadConfigFile,
@@ -23,10 +23,10 @@ import { useApp, useKeys } from '../context'
 import { useAsync } from '../hooks'
 
 /** Resolves the config after a change made in the TUI. */
-function resolveFromTui(file: ConfigFile) {
+function resolveFromTui(file: ConfigFile, instance = file.current) {
   // A --instance flag only picks the instance the TUI starts on.
   delete process.env.OWOTV_INSTANCE
-  return resolveConfig(file)
+  return resolveConfig({ ...file, current: instance })
 }
 
 const hostOf = (url: string) => URL.parse(url)?.host ?? url
@@ -46,6 +46,7 @@ export function InstancesPopup({ onClose }: { onClose: () => void }) {
   )
   const [error, setError] = useState<string>()
   const reload = () => setRevision((n) => n + 1)
+  const pending = useRef(false)
 
   useKeys(
     (input, key) => {
@@ -55,7 +56,9 @@ export function InstancesPopup({ onClose }: { onClose: () => void }) {
   )
 
   const use = async (name: string) => {
+    if (pending.current) return
     if (name === config.instance) return onClose()
+    pending.current = true
     try {
       const next = await updateConfigFile((f) => {
         f.current = name
@@ -63,20 +66,27 @@ export function InstancesPopup({ onClose }: { onClose: () => void }) {
       connect(resolveFromTui(next))
     } catch (err) {
       setError(errorMessage(err))
+    } finally {
+      pending.current = false
     }
   }
 
   const remove = async (name: string) => {
+    if (pending.current) return
+    pending.current = true
     setMode({ name: 'list' })
     try {
       const next = await updateConfigFile((f) => {
+        const wasCurrent = f.current === name
         delete f.instances[name]
-        if (!f.current) f.current = Object.keys(f.instances)[0]
+        if (wasCurrent || !f.current) f.current = Object.keys(f.instances)[0]
       })
       reload()
       if (name === config.instance) connect(resolveFromTui(next))
     } catch (err) {
       setError(errorMessage(err))
+    } finally {
+      pending.current = false
     }
   }
 
@@ -87,9 +97,11 @@ export function InstancesPopup({ onClose }: { onClose: () => void }) {
         edit={mode.edit}
         onSaved={(next, name) => {
           reload()
-          // New instances become current; edits to the current one reconnect.
-          if (next.current === name) connect(resolveFromTui(next))
-          else setMode({ name: 'list' })
+          // A new instance is connected to; so is an edited one that was
+          // already connected, under its new name.
+          if (mode.edit === undefined || mode.edit === config.instance) {
+            connect(resolveFromTui(next, name))
+          } else setMode({ name: 'list' })
         }}
         onCancel={() => (config.url ? setMode({ name: 'list' }) : onClose())}
       />
@@ -176,7 +188,11 @@ function InstanceForm({
   onSaved: (next: ConfigFile, name: string) => void
   onCancel: () => void
 }) {
-  const existing = edit ? file.instances[edit] : undefined
+  const existing =
+    edit && Object.hasOwn(file.instances, edit)
+      ? file.instances[edit]
+      : undefined
+  const saving = useRef(false)
   const [values, setValues] = useState<Record<string, string>>({
     name: edit ?? '',
     url: existing?.url ?? '',
@@ -185,13 +201,15 @@ function InstanceForm({
   const [state, setState] = useState<{ busy?: boolean; error?: string }>({})
 
   const save = async () => {
+    if (saving.current) return
+    saving.current = true
     setState({ busy: true })
     try {
       const url = values.url?.trim()
       if (!url) throw new Error('Enter the site URL.')
       const baseUrl = normalizeUrl(url)
       const name = values.name?.trim() || instanceNameFor(baseUrl)
-      if (name !== edit && file.instances[name]) {
+      if (name !== edit && Object.hasOwn(file.instances, name)) {
         throw new Error(`An instance called "${name}" already exists.`)
       }
       const token = values.token?.trim() || undefined
@@ -202,11 +220,13 @@ function InstanceForm({
       const next = await updateConfigFile((f) => {
         if (edit && edit !== name) delete f.instances[edit]
         f.instances[name] = { url: client.baseUrl, token }
-        if (!edit || f.current === edit || !f.current) f.current = name
+        if (!edit || f.current === edit) f.current = name
       })
       onSaved(next, name)
     } catch (err) {
       setState({ error: errorMessage(err) })
+    } finally {
+      saving.current = false
     }
   }
 

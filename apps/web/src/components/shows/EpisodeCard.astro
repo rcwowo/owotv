@@ -40,8 +40,9 @@ const { episode, href } = Astro.props
       {episode.title}
     </h3>
     <p class="text-muted-foreground text-xs">
-      {episode.airDate.toLocaleDateString(undefined, {
+      {episode.airDate.toLocaleDateString('en-US', {
         dateStyle: 'medium',
+        timeZone: 'UTC',
       })}
     </p>
   </div>

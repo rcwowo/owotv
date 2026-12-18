@@ -19,7 +19,7 @@ import {
 } from '@owotv/shared'
 import { desc, eq } from 'drizzle-orm'
 import { ConflictError, NotFoundError } from './errors'
-import { deletePrefix, type Store } from './store'
+import { deleteKeys, deletePrefix, type Store } from './store'
 
 const fromDateString = (d: string) => new Date(`${d}T00:00:00Z`)
 const toDateString = (d: Date) => d.toISOString().slice(0, 10)
@@ -59,8 +59,17 @@ export async function upsertGame(db: Db, game: GameChapterInput) {
       twitchGameId: game.twitchGameId ?? null,
       coverUrl: game.coverUrl ?? null,
     })
+    .onConflictDoNothing()
     .returning({ id: games.id })
-  return row!.id
+  if (row) return row.id
+
+  const created = await db.query.games.findFirst({
+    where: game.twitchGameId
+      ? eq(games.twitchGameId, game.twitchGameId)
+      : eq(games.slug, slug),
+  })
+  if (!created) throw new ConflictError(`Game "${slug}" already exists`, slug)
+  return created.id
 }
 
 export function primaryChapter(
@@ -154,7 +163,13 @@ export async function createVod(
   }
 
   const gameIds = new Map<GameChapterInput, number>()
-  for (const ch of input.chapters) gameIds.set(ch, await upsertGame(db, ch))
+  const idsByGame = new Map<string, number>()
+  for (const ch of input.chapters) {
+    const key = ch.twitchGameId ? `id:${ch.twitchGameId}` : `name:${ch.name}`
+    const id = idsByGame.get(key) ?? (await upsertGame(db, ch))
+    idsByGame.set(key, id)
+    gameIds.set(ch, id)
+  }
   const primary = primaryChapter(input.chapters, input.durationS, (ch) =>
     gameIds.get(ch),
   )
@@ -238,13 +253,10 @@ export async function updateVod(
   return vod
 }
 
+/** The row goes last, so a failed chat cleanup can be retried. */
 export async function deleteVod(store: Store, slug: string) {
-  const deleted = await store.db
-    .delete(vods)
-    .where(eq(vods.slug, slug))
-    .returning({ id: vods.id })
-  if (!deleted.length) throw new NotFoundError(`No VOD "${slug}"`)
-  await deletePrefix(store.bucket, `chat/${slug}/`)
+  await deleteChat(store, slug)
+  await store.db.delete(vods).where(eq(vods.slug, slug))
 }
 
 export async function finalizeChat(
@@ -260,7 +272,7 @@ export async function finalizeChat(
 
   const expected = new Set(
     manifest.segments.flatMap((count, n) =>
-      count > 0 ? [chatSegmentKey(slug, n)] : [],
+      count > 0 ? [chatSegmentKey(slug, n, manifest.upload)] : [],
     ),
   )
   const present = new Set<string>()
@@ -277,17 +289,22 @@ export async function finalizeChat(
 
   const missing = [...expected].filter((k) => !present.has(k))
   if (missing.length) {
-    throw new ConflictError(`Chat segments not uploaded: ${missing.join(', ')}`)
+    const more = missing.length > 5 ? ` and ${missing.length - 5} more` : ''
+    throw new ConflictError(
+      `Chat segments not uploaded: ${missing.slice(0, 5).join(', ')}${more}`,
+    )
   }
 
   await store.bucket.put(chatManifestKey(slug), JSON.stringify(manifest), {
     httpMetadata: { contentType: 'application/json' },
   })
-  if (stale.length) await store.bucket.delete(stale)
   await store.db
     .update(vods)
     .set({ chatStatus: 'ready', chatMessageCount: manifest.messageCount })
     .where(eq(vods.id, vod.id))
+  await deleteKeys(store.bucket, stale).catch((err) =>
+    console.warn(`[chat] old segments of ${slug} were not removed`, err),
+  )
 }
 
 export async function deleteChat(store: Store, slug: string) {

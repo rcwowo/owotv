@@ -40,7 +40,7 @@ import {
   type FormField,
   type ListItem,
 } from '../components'
-import { useApp, useClient, useKeys } from '../context'
+import { ScreenDepth, useApp, useClient, useKeys } from '../context'
 import { useAsync, useToast } from '../hooks'
 
 type Save = (patch: SiteSettingsPatch) => Promise<void>
@@ -124,13 +124,25 @@ export function Site() {
   const back = () => setMode({ name: 'menu' })
 
   if (mode.name === 'links') {
-    return <LinksEditor site={s} save={save} onBack={back} />
+    return (
+      <ScreenDepth.Provider value={1}>
+        <LinksEditor site={s} save={save} onBack={back} />
+      </ScreenDepth.Provider>
+    )
   }
   if (mode.name === 'home') {
-    return <HomeEditor site={s} save={save} onBack={back} />
+    return (
+      <ScreenDepth.Provider value={1}>
+        <HomeEditor site={s} save={save} onBack={back} />
+      </ScreenDepth.Provider>
+    )
   }
   if (mode.name === 'faq') {
-    return <FaqEditor site={s} save={save} onBack={back} />
+    return (
+      <ScreenDepth.Provider value={1}>
+        <FaqEditor site={s} save={save} onBack={back} />
+      </ScreenDepth.Provider>
+    )
   }
 
   const items: ListItem<MenuValue>[] = [
@@ -443,6 +455,7 @@ function ListEditor<T>({
             items.filter((_, i) => i !== index),
             () => {
               setCursor(Math.max(0, index - 1))
+              setListKey((k) => k + 1)
               setMode({ name: 'list' })
               toast.show('Removed')
             },
