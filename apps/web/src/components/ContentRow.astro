@@ -1,0 +1,238 @@
+---
+import Container from '@/components/Container.astro'
+import { columnsStyle, DEFAULT_COLUMNS, type Columns } from '@/lib/cards'
+import { cn } from '@/lib/utils'
+import type { CardLayout } from '@owotv/shared'
+
+interface Props {
+  title: string
+  viewAllHref?: string
+  viewAllLabel?: string
+  /** `row` scrolls sideways; `grid` wraps. Wrap each row card in `.content-row-card`. */
+  layout?: CardLayout
+  /** Cards per row at each breakpoint. Rows also show a peek of the next. */
+  cols?: Columns
+  class?: string
+}
+
+const {
+  title,
+  viewAllHref,
+  viewAllLabel = 'View all',
+  layout = 'row',
+  cols = DEFAULT_COLUMNS,
+  class: className,
+} = Astro.props
+const style = columnsStyle(cols)
+---
+
+<section class={cn('content-row-section space-y-4', className)} style={style}>
+  <Container>
+    <div class="flex items-baseline justify-between gap-4">
+      <h2 class="font-display text-xl font-bold tracking-tight sm:text-2xl">
+        {title}
+      </h2>
+      {viewAllHref && (
+        <a
+          href={viewAllHref}
+          class="shrink-0 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {viewAllLabel} &rarr;
+        </a>
+      )}
+    </div>
+  </Container>
+
+  {layout === 'grid' ? (
+    <Container>
+      <div class="content-grid card-cols">
+        <slot />
+      </div>
+    </Container>
+  ) : (
+    <Container class="content-row-outer card-cols">
+      <div class="content-row-scroll overflow-x-auto overscroll-x-contain pb-1">
+        <div class="content-row-track flex w-max min-w-full">
+          <slot />
+        </div>
+      </div>
+    </Container>
+  )}
+</section>
+
+<style is:global>
+  .content-row-section {
+    container-type: inline-size;
+  }
+
+  /*
+    The row bleeds past the right edge of the page container, into whatever
+    margin is free. Cards are sized so that `--row-cards` of them fit, followed
+    by a sliver (`--row-peek`) of the next one that fades out.
+  */
+  .content-row-section .content-row-outer {
+    --row-cards: var(--cols);
+    --row-gap: 1rem;
+    --row-peek: 2rem;
+    --row-gutter: 1rem;
+    --row-content: calc(
+      min(100cqw, var(--breakpoint-xl)) - 2 * var(--row-gutter)
+    );
+    --row-bleed: min(
+      (100cqw - var(--row-content)) / 2,
+      var(--row-gap) + var(--row-peek)
+    );
+    --row-card: calc(
+      (
+          var(--row-content) + var(--row-bleed) - var(--row-peek) -
+            var(--row-cards) * var(--row-gap)
+        ) /
+        var(--row-cards)
+    );
+  }
+
+  @media (min-width: 640px) {
+    .content-row-section .content-row-outer {
+      --row-gap: 1.25rem;
+      --row-peek: 4rem;
+      --row-gutter: 1.5rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .content-row-section .content-row-outer {
+      --row-peek: 5.5rem;
+      --row-gutter: 2rem;
+    }
+  }
+
+  .content-row-section .content-row-track {
+    gap: var(--row-gap);
+  }
+
+  .content-row-section .content-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  @media (min-width: 640px) {
+    .content-row-section .content-grid {
+      gap: 1.25rem;
+    }
+  }
+
+  .content-row-section .content-row-card {
+    width: var(--row-card);
+    flex-shrink: 0;
+  }
+
+  .content-row-section .content-row-scroll {
+    margin-inline: calc(-1 * var(--row-gutter)) calc(-1 * var(--row-bleed));
+    padding-inline: var(--row-gutter) var(--row-bleed);
+
+    /* Firefox: hidden until hover/focus */
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    transition: scrollbar-color 0.25s ease;
+    -webkit-mask-image: linear-gradient(
+      to right,
+      #000 0,
+      #000 calc(100% - var(--row-peek)),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      #000 0,
+      #000 calc(100% - var(--row-peek)),
+      transparent 100%
+    );
+  }
+
+  .content-row-section .content-row-scroll:hover,
+  .content-row-section .content-row-scroll:focus-within {
+    scrollbar-color: var(--border) transparent;
+  }
+
+  /* Firefox draws the bar too close to the content */
+  @supports (-moz-appearance: none) {
+    .content-row-section .content-row-scroll {
+      padding-bottom: calc(0.25rem + 4px);
+    }
+  }
+
+  /* Only show scrollbar on hover/focus in Chromium */
+  .content-row-section .content-row-scroll::-webkit-scrollbar {
+    height: 0;
+    transition: height 0.25s ease;
+  }
+
+  .content-row-section .content-row-scroll:hover::-webkit-scrollbar,
+  .content-row-section .content-row-scroll:focus-within::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  .content-row-section .content-row-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .content-row-section .content-row-scroll::-webkit-scrollbar-thumb {
+    background-color: var(--border);
+    border-radius: 9999px;
+    opacity: 0;
+    transition:
+      opacity 0.25s ease,
+      background-color 0.25s ease;
+  }
+
+  .content-row-section .content-row-scroll:hover::-webkit-scrollbar-thumb,
+  .content-row-section
+    .content-row-scroll:focus-within::-webkit-scrollbar-thumb {
+    opacity: 1;
+  }
+
+  .content-row-section .content-row-outer[data-no-overflow] .content-row-scroll,
+  .content-row-section .content-row-outer[data-at-end] .content-row-scroll {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+</style>
+
+<script>
+  function initContentRowFades() {
+    document
+      .querySelectorAll<HTMLElement>(
+        '.content-row-section .content-row-outer:not([data-fade-init])',
+      )
+      .forEach((outer) => {
+        const scroll = outer.querySelector<HTMLElement>('.content-row-scroll')
+        if (!scroll) return
+
+        outer.setAttribute('data-fade-init', '')
+
+        const update = () => {
+          const overflows = scroll.scrollWidth > scroll.clientWidth + 2
+          const atEnd =
+            scroll.scrollLeft + scroll.clientWidth >= scroll.scrollWidth - 2
+          outer.toggleAttribute('data-no-overflow', !overflows)
+          outer.toggleAttribute('data-at-end', atEnd)
+        }
+
+        update()
+        scroll.addEventListener('scroll', update, { passive: true })
+        const ro = new ResizeObserver(update)
+        ro.observe(scroll)
+        const track = scroll.firstElementChild
+        if (track instanceof HTMLElement) ro.observe(track)
+
+        scroll.querySelectorAll('img').forEach((img) => {
+          if (!img.complete) {
+            img.addEventListener('load', update, { once: true })
+          }
+        })
+      })
+  }
+
+  initContentRowFades()
+  document.addEventListener('astro:page-load', initContentRowFades)
+</script>

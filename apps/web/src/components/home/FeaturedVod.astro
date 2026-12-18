@@ -1,0 +1,88 @@
+---
+import ChannelAvatar from '@/components/channels/ChannelAvatar.astro'
+import Container from '@/components/Container.astro'
+import { buttonVariants } from '@/components/ui/button'
+import { channelPath } from '@/lib/channels'
+import type { VodSummary } from '@/lib/data'
+import { formatStreamDate } from '@/lib/date'
+import { cn } from '@/lib/utils'
+import { Icon } from 'astro-icon/components'
+
+interface Props {
+  vod: VodSummary
+  multiChannel: boolean
+  buttonLabel: string
+}
+
+const { vod, multiChannel, buttonLabel } = Astro.props
+---
+
+<section class="relative h-[min(64vh,40rem)] min-h-96">
+  <div class="absolute inset-0 overflow-hidden">
+    <img
+      src={vod.thumbnailUrl}
+      alt=""
+      class="h-full w-full scale-105 object-cover blur-[2px]"
+      fetchpriority="high"
+    />
+    <div class="absolute inset-0 bg-linear-to-t from-background via-background/75 to-background/25" />
+    <div class="absolute inset-0 bg-linear-to-r from-background/85 via-transparent to-background/35" />
+  </div>
+
+  <div class="relative flex h-full flex-col justify-end pb-8 pt-16 sm:pb-10">
+    <Container class="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+      <div class="max-w-3xl">
+        <h1 class="font-display text-2xl font-bold leading-[1.2] sm:text-3xl md:text-4xl lg:text-5xl">
+          {vod.title}
+        </h1>
+        {/* The dash hangs in the gap before the details. When they wrap, that
+            puts it left of the row, where the clip path hides it. */}
+        <div class="mt-3 flex flex-wrap items-center gap-x-10 gap-y-1 [clip-path:inset(-4px)] text-base font-semibold text-foreground/70 sm:text-lg">
+          {multiChannel && (
+            <a
+              href={channelPath(vod.channel.slug)}
+              class="flex min-w-0 items-center gap-3 transition-colors hover:text-foreground"
+            >
+              <ChannelAvatar channel={vod.channel} class="size-7 text-xs" />
+              <span class="truncate">{vod.channel.displayName}</span>
+            </a>
+          )}
+          <p class="relative">
+            <span
+              aria-hidden="true"
+              class="absolute right-full w-10 text-center text-foreground/40"
+            >
+              &mdash;
+            </span>
+            Streamed on {formatStreamDate(vod.streamedAt)} • {vod.duration}
+          </p>
+        </div>
+        <a
+          href={`/watch/${vod.slug}`}
+          class={cn(
+            buttonVariants({ variant: 'secondary', size: 'lg' }),
+            'mt-6 h-10 gap-2 rounded-pill bg-primary px-5 text-primary-foreground shadow-lg hover:bg-primary/90 sm:mt-9 sm:h-11 sm:px-6',
+          )}
+        >
+          <Icon name="lucide:eye" class="size-4" />
+          {buttonLabel}
+        </a>
+      </div>
+
+      {vod.game?.coverUrl && (
+        <a
+          href={`/games/${vod.game.slug}`}
+          class="group hidden shrink-0 sm:block"
+        >
+          <img
+            src={vod.game.coverUrl}
+            alt={vod.game.name}
+            class="h-36 w-auto rounded-xl border border-white/10 shadow-2xl transition-transform duration-300 group-hover:scale-[1.03] lg:h-40"
+            width="120"
+            height="176"
+          />
+        </a>
+      )}
+    </Container>
+  </div>
+</section>

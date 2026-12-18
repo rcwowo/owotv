@@ -1,0 +1,53 @@
+---
+import type { GameOrder, GameSummary } from '@/lib/data'
+import { formatStreamDate } from '@/lib/date'
+
+interface Props {
+  game: GameSummary
+  /** The list's order. The card leads with the number it is sorted by. */
+  sort?: GameOrder
+}
+
+const { game, sort = 'streams' } = Astro.props
+const plural = (n: number, word: string) =>
+  `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
+const videos = plural(game.vodCount, 'video')
+const hours = Math.round(game.totalS / 3600)
+const details =
+  sort === 'hours'
+    ? [hours < 1 ? 'Under an hour' : plural(hours, 'hour'), videos]
+    : sort === 'recent'
+      ? [`Last streamed ${formatStreamDate(game.latestAt)}`, videos]
+      : [videos]
+---
+
+<div class="relative aspect-3/4">
+  <a
+    href={`/games/${game.slug}`}
+    class="group relative block h-full w-full overflow-hidden rounded-xl border border-border/60 bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+  >
+    {game.coverUrl ? (
+      <img
+        src={game.coverUrl}
+        alt={`Game cover for ${game.name}`}
+        loading="lazy"
+        class="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+      />
+    ) : (
+      <div class="flex h-full w-full items-center justify-center bg-muted p-4 text-center text-sm font-semibold text-muted-foreground">
+        {game.name}
+      </div>
+    )}
+
+    <div class="pointer-events-none absolute inset-0 bg-linear-to-t from-black/75 via-black/20 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"></div>
+
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-20 space-y-0.5 px-3 pb-2.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+      <p class="text-xs leading-tight font-medium text-white">{details[0]}</p>
+      {details[1] && (
+        <p class="text-[11px] leading-tight text-white/65">{details[1]}</p>
+      )}
+    </div>
+
+    <div class="pointer-events-none absolute top-0 left-[-30%] z-10 h-full w-1/3 -skew-x-12 bg-linear-to-r from-white/0 via-white/10 to-white/0 opacity-0 transition-all duration-700 group-hover:left-[120%] group-hover:opacity-100"></div>
+  </a>
+</div>

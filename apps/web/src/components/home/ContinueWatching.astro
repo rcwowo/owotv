@@ -1,0 +1,220 @@
+---
+import ContentRow from '@/components/ContentRow.astro'
+import { cardLayout } from '@/lib/cards'
+import type { CardSection } from '@owotv/shared'
+import { Icon } from 'astro-icon/components'
+
+interface Props {
+  section: Extract<CardSection, { type: 'continue' }>
+  title: string
+  multiChannel: boolean
+}
+
+/*
+  The home page is cached and shared by everyone, so this renders empty and
+  hidden. The script below fills it from what this browser has watched.
+*/
+const { section, title, multiChannel } = Astro.props
+const { layout, cols, count, itemClass } = cardLayout(section)
+const itemClasses = Array.from({ length: count }, (_, i) => itemClass(i))
+---
+
+<div
+  data-continue-watching
+  data-item-classes={JSON.stringify(itemClasses)}
+  data-show-channel={multiChannel ? '' : undefined}
+  hidden
+>
+  <ContentRow title={title} layout={layout} cols={cols} />
+
+  <template>
+    <div class="continue-card @container relative aspect-video">
+      <a
+        data-link
+        class="group relative block h-full w-full overflow-hidden rounded-xl border border-border/60 bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      >
+        <img
+          data-thumbnail
+          alt=""
+          loading="lazy"
+          class="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+        />
+
+        <div class="pointer-events-none absolute inset-0 bg-linear-to-t from-black/75 via-black/20 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"></div>
+
+        <div class="absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-2">
+          <span class="inline-flex items-center gap-1 rounded-pill border border-white/10 bg-black/55 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-white backdrop-blur-sm">
+            <Icon name="lucide:clock" class="size-3 shrink-0 opacity-80" />
+            <span data-remaining></span>
+          </span>
+        </div>
+
+        <div
+          data-channel
+          class="pointer-events-none absolute bottom-3 left-2 z-20 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-pill border border-white/10 bg-black/55 py-0.5 pr-2.5 pl-0.5 backdrop-blur-sm transition-opacity duration-300 group-hover:opacity-0"
+        >
+          <img
+            data-avatar
+            alt=""
+            loading="lazy"
+            class="aspect-square size-5 shrink-0 rounded-full object-cover"
+          />
+          <span
+            data-initial
+            aria-hidden="true"
+            class="grid aspect-square size-5 shrink-0 place-items-center rounded-full bg-secondary text-[10px] font-bold text-secondary-foreground"
+          ></span>
+          <span
+            data-channel-name
+            class="truncate text-xs font-medium text-white"
+          ></span>
+        </div>
+
+        <div class="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-3.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+          <p
+            data-title
+            class="line-clamp-2 text-xs leading-tight font-medium text-white"
+          ></p>
+          <p
+            data-subtitle
+            class="truncate text-[11px] leading-tight text-white/65"
+          ></p>
+        </div>
+
+        <div
+          class="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-black/45"
+          role="progressbar"
+          aria-label="Watched"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          data-progress
+        >
+          <div data-progress-bar class="h-full bg-brand"></div>
+        </div>
+
+        <div class="pointer-events-none absolute top-0 left-[-30%] z-10 h-full w-1/3 -skew-x-12 bg-linear-to-r from-white/0 via-white/10 to-white/0 opacity-0 transition-all duration-700 group-hover:left-[120%] group-hover:opacity-100"></div>
+      </a>
+
+      <button
+        type="button"
+        data-remove
+        class="continue-remove absolute top-2 right-2 z-30 grid size-7 cursor-pointer place-items-center rounded-full border border-white/10 bg-black/55 text-white backdrop-blur-sm transition-opacity duration-200 hover:bg-black/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <Icon name="lucide:x" class="size-3.5" />
+      </button>
+    </div>
+  </template>
+</div>
+
+<style>
+  /* Shown on hover where there's a pointer, always on touch screens. */
+  @media (hover: hover) {
+    .continue-remove {
+      opacity: 0;
+    }
+    .continue-card:hover .continue-remove,
+    .continue-remove:focus-visible {
+      opacity: 1;
+    }
+  }
+</style>
+
+<script>
+  import {
+    forgetProgress,
+    readProgress,
+    type WatchProgress,
+  } from '@/lib/watch-progress'
+
+  function formatRemaining(seconds: number) {
+    const minutes = Math.max(1, Math.round(seconds / 60))
+    const h = Math.floor(minutes / 60)
+    const m = minutes % 60
+    return h > 0 ? `${h}h ${m}m left` : `${m}m left`
+  }
+
+  function fillCard(
+    card: HTMLElement,
+    { vod, positionS }: WatchProgress,
+    showChannel: boolean,
+    onRemove: () => void,
+  ) {
+    const $ = <T extends HTMLElement>(name: string) =>
+      card.querySelector<T>(`[data-${name}]`)!
+
+    $<HTMLAnchorElement>('link').href = `/watch/${encodeURIComponent(vod.slug)}`
+    const thumb = $<HTMLImageElement>('thumbnail')
+    thumb.src = vod.thumbnailUrl
+    thumb.alt = vod.title
+    $('remaining').textContent = formatRemaining(vod.durationS - positionS)
+    $('title').textContent = vod.title
+    $('subtitle').textContent = [
+      showChannel && vod.channel.displayName,
+      vod.gameName,
+    ]
+      .filter(Boolean)
+      .join(' • ')
+
+    const percent = vod.durationS
+      ? Math.min(100, Math.round((positionS / vod.durationS) * 100))
+      : 0
+    $('progress').setAttribute('aria-valuenow', String(percent))
+    $('progress-bar').style.width = `${percent}%`
+
+    if (showChannel) {
+      const avatar = $<HTMLImageElement>('avatar')
+      if (vod.channel.avatarUrl) {
+        avatar.src = vod.channel.avatarUrl
+        $('initial').remove()
+      } else {
+        avatar.remove()
+        $('initial').textContent = vod.channel.displayName
+          .slice(0, 1)
+          .toUpperCase()
+      }
+      $('channel-name').textContent = vod.channel.displayName
+    } else $('channel').remove()
+
+    const remove = $<HTMLButtonElement>('remove')
+    remove.setAttribute('aria-label', `Remove “${vod.title}” from this row`)
+    remove.title = 'Remove'
+    remove.addEventListener('click', onRemove)
+  }
+
+  function render(root: HTMLElement) {
+    const template = root.querySelector('template')
+    const track = root.querySelector<HTMLElement>(
+      '.content-row-track, .content-grid',
+    )
+    if (!template || !track) return
+
+    const itemClasses: string[] = JSON.parse(root.dataset.itemClasses ?? '[]')
+    const showChannel = root.dataset.showChannel !== undefined
+    const entries = readProgress().slice(0, itemClasses.length)
+
+    track.replaceChildren(
+      ...entries.map((entry, i) => {
+        const item = document.createElement('div')
+        if (itemClasses[i]) item.className = itemClasses[i]
+        item.appendChild(template.content.cloneNode(true))
+        fillCard(item, entry, showChannel, () => {
+          forgetProgress(entry.vod.slug)
+          render(root)
+          // Keep focus in the row rather than dropping it on the page.
+          const cards = track.children
+          cards[Math.min(i, cards.length - 1)]?.querySelector('a')?.focus()
+        })
+        return item
+      }),
+    )
+    root.hidden = entries.length === 0
+  }
+
+  function init() {
+    document
+      .querySelectorAll<HTMLElement>('[data-continue-watching]')
+      .forEach(render)
+  }
+
+  document.addEventListener('astro:page-load', init)
+</script>

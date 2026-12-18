@@ -1,0 +1,42 @@
+---
+import { getSite } from '@/lib/site'
+import { cn } from '@/lib/utils'
+
+interface Props {
+  /** Sets the height. The width follows the image. */
+  class?: string
+  /** Font size for the name, shown when there's no logo image. */
+  textClass?: string
+}
+
+const { class: className, textClass } = Astro.props
+const { logo, name } = await getSite(Astro.locals)
+const cssUrl = (url: string) => `url("${url.replace(/["\\]/g, '\\$&')}")`
+---
+
+{logo.image ? (
+  logo.monochrome ? (
+    // The hidden image gives the box the logo's shape; the mask paints it
+    // in the text color.
+    <span class={cn('relative inline-block', className)} aria-hidden="true">
+      <img src={logo.image} alt="" class="invisible h-full w-auto" />
+      <span
+        class="glyph absolute inset-0"
+        style={`--glyph: ${cssUrl(logo.image)}`}
+      />
+    </span>
+  ) : (
+    <img src={logo.image} alt="" class={cn('inline-block w-auto', className)} />
+  )
+) : (
+  <span
+    class={cn(
+      className,
+      textClass,
+      // Last, so a display or font size class passed in can't replace these.
+      'inline-flex items-center font-display font-bold leading-none tracking-tight',
+    )}
+  >
+    {name}
+  </span>
+)}

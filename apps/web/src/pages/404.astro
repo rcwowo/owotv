@@ -1,0 +1,32 @@
+---
+import Link from '@/components/Link.astro'
+import { buttonVariants } from '@/components/ui/button'
+import Layout from '@/layouts/Layout.astro'
+import { getSite } from '@/lib/site'
+import { cn } from '@/lib/utils'
+const site = await getSite(Astro.locals)
+---
+
+<Layout title="404" description={site.description}>
+  <section class="flex flex-col h-screen items-center justify-center text-center gap-6">
+    <span
+      role="img"
+      aria-label="404"
+      class="glyph aspect-512/198 h-12"
+      style="--glyph: url(/static/x_x.png)"
+    ></span>
+    <div class="max-w-md">
+      <p>
+        Umm... nothing is here...
+        <br />
+        You might be lost.
+      </p>
+    </div>
+    <Link href="/" class={cn(buttonVariants(), 'flex gap-x-1.5 group')}>
+      <span class="transition-transform group-hover:-translate-x-1">
+        &larr;
+      </span>{' '}
+      Go back home!
+    </Link>
+  </section>
+</Layout>

@@ -1,0 +1,171 @@
+---
+import { cn } from '@/lib/utils'
+
+interface Props {
+  src: string
+  alt: string
+  class?: string
+}
+
+const { src, alt, class: className } = Astro.props
+---
+
+{/*
+  Logos come with any amount of empty space around them, and in any shape.
+  Once loaded, the script finds the visible part, crops to it, and sizes it
+  by area, so a wide wordmark and a squarer badge carry the same weight and
+  sit the same distance from what's below.
+*/}
+<span class={cn('show-logo', className)} data-show-logo data-pending>
+  <img src={src} alt={alt} />
+</span>
+
+<style>
+  .show-logo {
+    position: relative;
+    display: inline-block;
+    vertical-align: bottom;
+    transition: opacity 0.3s ease-out;
+  }
+
+  /* Before measuring, or when the image can't be read. */
+  .show-logo img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 8rem;
+    filter: drop-shadow(0 8px 24px rgb(0 0 0 / 0.35));
+  }
+
+  /*
+    --r is the visible part's aspect ratio. --l and --t are where it starts
+    and --cw and --ch how much of the image it covers, all as fractions.
+  */
+  .show-logo[data-trimmed] {
+    width: min(
+      100%,
+      28rem,
+      calc(sqrt(var(--r)) * 13rem),
+      calc(var(--r) * 8.5rem)
+    );
+    aspect-ratio: var(--r);
+  }
+
+  .show-logo[data-trimmed] img {
+    position: absolute;
+    max-width: none;
+    max-height: none;
+    width: calc(100% / var(--cw));
+    height: calc(100% / var(--ch));
+    left: calc(-100% * var(--l) / var(--cw));
+    top: calc(-100% * var(--t) / var(--ch));
+  }
+
+  /* Hidden briefly so it doesn't jump when cropped, but never for long. */
+  .show-logo[data-pending] {
+    opacity: 0;
+    animation: show-logo-reveal 0s 1.2s forwards;
+  }
+
+  @keyframes show-logo-reveal {
+    to {
+      opacity: 1;
+    }
+  }
+</style>
+
+<script>
+  interface Crop {
+    r: number
+    l: number
+    t: number
+    cw: number
+    ch: number
+  }
+
+  const crops = new Map<string, Promise<Crop | null>>()
+
+  async function measure(src: string): Promise<Crop | null> {
+    // A separate CORS request, so a host without CORS can't break the logo.
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.src = src
+    await img.decode()
+
+    const scale = Math.min(
+      1,
+      400 / Math.max(img.naturalWidth, img.naturalHeight),
+    )
+    const w = Math.max(1, Math.round(img.naturalWidth * scale))
+    const h = Math.max(1, Math.round(img.naturalHeight * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+    ctx.drawImage(img, 0, 0, w, h)
+    const { data } = ctx.getImageData(0, 0, w, h)
+
+    let minX = w
+    let minY = h
+    let maxX = -1
+    let maxY = -1
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        // Faint shadows and glow don't count as the logo.
+        if (data[(y * w + x) * 4 + 3]! < 40) continue
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+    if (maxX < 0) return null
+
+    const cw = (maxX - minX + 1) / w
+    const ch = (maxY - minY + 1) / h
+    return {
+      r: (cw * img.naturalWidth) / (ch * img.naturalHeight),
+      l: minX / w,
+      t: minY / h,
+      cw,
+      ch,
+    }
+  }
+
+  async function fit(logo: HTMLElement) {
+    const src = logo.querySelector('img')?.currentSrc
+    if (!src) return
+    if (!crops.has(src))
+      crops.set(
+        src,
+        measure(src).catch(() => null),
+      )
+    const crop = await crops.get(src)
+    if (crop) {
+      for (const [key, value] of Object.entries(crop)) {
+        logo.style.setProperty(`--${key}`, value.toFixed(4))
+      }
+      logo.dataset.trimmed = ''
+    }
+    delete logo.dataset.pending
+  }
+
+  function init() {
+    document
+      .querySelectorAll<HTMLElement>('[data-show-logo]:not([data-measured])')
+      .forEach((logo) => {
+        logo.dataset.measured = ''
+        const img = logo.querySelector('img')
+        if (img?.complete) fit(logo)
+        else img?.addEventListener('load', () => fit(logo), { once: true })
+        img?.addEventListener('error', () => delete logo.dataset.pending, {
+          once: true,
+        })
+      })
+  }
+
+  init()
+  document.addEventListener('astro:page-load', init)
+</script>

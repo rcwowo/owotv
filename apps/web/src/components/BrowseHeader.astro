@@ -1,0 +1,227 @@
+---
+import Breadcrumbs from '@/components/Breadcrumbs.astro'
+import Container from '@/components/Container.astro'
+import FilterBar from '@/components/search/FilterBar.astro'
+import FilterMenu from '@/components/search/FilterMenu.astro'
+import { countGames, countVods } from '@/lib/data'
+import type { FilterBarFilter } from '@/lib/listing'
+import { countShows } from '@/lib/shows'
+import { Icon } from 'astro-icon/components'
+
+interface Props {
+  tab: 'vods' | 'games' | 'shows'
+  title: string
+  filters: FilterBarFilter[]
+  /** Link that drops every filter; "Clear all" shows when set. */
+  clearHref?: string
+}
+
+const { tab, title, filters, clearHref } = Astro.props
+const [vodCount, gameCount, showCount] = await Promise.all([
+  countVods(),
+  countGames(),
+  countShows(),
+])
+const tabs = [
+  {
+    label: 'VODs',
+    icon: 'lucide:video',
+    count: vodCount,
+    href: '/vods',
+    selected: tab === 'vods',
+  },
+  {
+    label: 'Games',
+    icon: 'lucide:gamepad-2',
+    count: gameCount,
+    href: '/games',
+    selected: tab === 'games',
+  },
+  {
+    label: 'Shows',
+    icon: 'lucide:tv',
+    count: showCount,
+    href: '/shows',
+    selected: tab === 'shows',
+  },
+]
+
+// A lone option narrows nothing, except for sorting, where the default counts.
+const shown = filters.filter(
+  (f) => f.value || f.id === 'sort' || f.options.length > 1,
+)
+const facets = shown.filter((f) => f.id !== 'sort')
+const sort = shown.find((f) => f.id === 'sort')
+const activeCount = facets.filter((f) => f.value).length
+---
+
+<Container class="space-y-6 pt-4 pb-6">
+  <div class="space-y-2">
+    <Breadcrumbs
+      items={tabs
+        .filter((t) => t.selected)
+        .map((t) => ({ label: t.label, icon: t.icon }))}
+    />
+    <h1 class="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
+      {title}
+    </h1>
+  </div>
+
+  {/* On phones the filters fold into their own row behind a toggle. Wider
+      screens have room to keep them in line with the tabs. */}
+  <div
+    class="flex flex-wrap items-center gap-x-2 sm:gap-y-2 rounded-2xl border border-border bg-card/70 p-2"
+    data-browse-box
+  >
+    <FilterBar
+      tabsLabel="Browse by"
+      tabs={tabs}
+      filters={[]}
+      compactTabs="sm"
+      class="min-w-0 flex-1 flex-nowrap sm:flex-none"
+    />
+    {shown.length > 0 && (
+      <button
+        type="button"
+        aria-expanded="true"
+        aria-controls="browse-filters"
+        aria-label={activeCount ? `Filters, ${activeCount} active` : 'Filters'}
+        title="Filters"
+        class="filters-toggle inline-flex h-9 sm:hidden shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50"
+        data-filters-toggle
+      >
+        <Icon name="lucide:sliders-horizontal" class="size-4" />
+        {activeCount > 0 && (
+          <span class="grid h-4 min-w-4 place-items-center rounded-pill bg-brand/15 px-1 text-[0.6875rem] leading-none text-brand tabular-nums">
+            {activeCount}
+          </span>
+        )}
+      </button>
+    )}
+
+    {shown.length > 0 && (
+      <div id="browse-filters" class="filters" data-filters data-open="true">
+        <div class="filters-clip min-h-0 overflow-hidden">
+          <div
+            class="mt-2 flex flex-wrap items-center gap-1.5 border-t border-foreground/[0.06] pt-2 sm:mt-0 sm:ml-auto sm:border-0 sm:pt-0"
+            role="group"
+            aria-label="Filters and sorting"
+          >
+            {facets.map((filter) => (
+              <FilterMenu {...filter} />
+            ))}
+            {clearHref && (
+              <a
+                href={clearHref}
+                class="rounded-lg px-2.5 py-1.5 text-[0.8125rem] font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                Clear all
+              </a>
+            )}
+            {sort && (
+              <div class="ml-auto flex items-center gap-1.5">
+                {facets.length > 0 && (
+                  <span
+                    class="mx-1 h-5 w-px bg-foreground/[0.08] max-sm:hidden"
+                    aria-hidden="true"
+                  />
+                )}
+                <FilterMenu {...sort} />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    )}
+  </div>
+</Container>
+
+<script>
+  // Once toggled by hand, the row stays that way on every browse page.
+  let filtersOpen: boolean | null = null
+  try {
+    const saved = sessionStorage.getItem('browse-filters-open')
+    if (saved !== null) filtersOpen = saved === 'true'
+  } catch {}
+
+  function setOpen(box: Element, open: boolean) {
+    box
+      .querySelector<HTMLElement>('[data-filters]')
+      ?.setAttribute('data-open', String(open))
+    box
+      .querySelector('[data-filters-toggle]')
+      ?.setAttribute('aria-expanded', String(open))
+  }
+
+  function init() {
+    const box = document.querySelector<HTMLElement>('[data-browse-box]')
+    if (!box || box.dataset.ready) return
+    box.dataset.ready = 'true'
+
+    if (filtersOpen !== null) setOpen(box, filtersOpen)
+    const toggle = box.querySelector('[data-filters-toggle]')
+    toggle?.addEventListener('click', () => {
+      filtersOpen = toggle.getAttribute('aria-expanded') !== 'true'
+      setOpen(box, filtersOpen)
+      try {
+        sessionStorage.setItem('browse-filters-open', String(filtersOpen))
+      } catch {}
+    })
+  }
+
+  init()
+  // after-swap runs before paint, so a closed row does not flash open.
+  document.addEventListener('astro:after-swap', init)
+</script>
+
+<style>
+  .filters {
+    display: grid;
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    transition:
+      grid-template-rows 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+      visibility 0.25s;
+  }
+
+  .filters[data-open='true'] {
+    grid-template-rows: 1fr;
+    visibility: visible;
+  }
+
+  @media (width < 40rem) {
+    .filters {
+      flex-basis: 100%;
+    }
+  }
+
+  /* In line with the tabs, the filters are always shown. */
+  @media (width >= 40rem) {
+    .filters,
+    .filters-clip {
+      display: contents;
+    }
+
+    .filters,
+    .filters[data-open] {
+      visibility: visible;
+    }
+  }
+
+  .filters-toggle {
+    border-color: color-mix(in oklab, var(--foreground) 8%, transparent);
+    color: var(--muted-foreground);
+  }
+
+  .filters-toggle:hover,
+  .filters-toggle[aria-expanded='true'] {
+    background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+    color: var(--foreground);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .filters {
+      transition: none;
+    }
+  }
+</style>

@@ -1,0 +1,78 @@
+---
+import RichText from '@/components/RichText'
+import { cn } from '@/lib/utils'
+import type { TextStyle } from '@owotv/shared'
+import { Icon } from 'astro-icon/components'
+
+interface Props {
+  title: string
+  body: string
+  style?: TextStyle
+}
+
+const { title, body, style = 'default' } = Astro.props
+
+/** Written out in full so Tailwind generates them. */
+const callouts = {
+  info: {
+    icon: 'lucide:info',
+    box: 'border-info/35 bg-info/8',
+    accent: 'text-info',
+  },
+  notice: {
+    icon: 'lucide:megaphone',
+    box: 'border-notice/40 bg-notice/10',
+    accent: 'text-notice',
+  },
+  danger: {
+    icon: 'lucide:triangle-alert',
+    box: 'border-danger/45 bg-danger/10',
+    accent: 'text-danger',
+  },
+} satisfies Record<
+  Exclude<TextStyle, 'default'>,
+  { icon: string; box: string; accent: string }
+>
+const callout = style === 'default' ? undefined : callouts[style]
+---
+
+{callout ? (
+  <aside
+    class={cn(
+      'flex h-full gap-3 rounded-2xl border p-4 leading-relaxed sm:gap-4 sm:p-5',
+      callout.box,
+    )}
+  >
+    <Icon
+      name={callout.icon}
+      aria-hidden="true"
+      class={cn('mt-0.5 size-5 shrink-0 sm:size-6', callout.accent)}
+    />
+    <div class="min-w-0 flex-1 space-y-1.5">
+      {title && (
+        <h2 class="font-display text-lg font-bold tracking-tight sm:text-xl">
+          {title}
+        </h2>
+      )}
+      <RichText
+        text={body}
+        className="text-foreground/85"
+        linkClassName="font-medium text-foreground underline decoration-current/40 underline-offset-2 hover:decoration-current"
+      />
+    </div>
+  </aside>
+) : (
+  <div class="flex h-full flex-col gap-4">
+    {title && (
+      <h2 class="font-display text-xl font-bold tracking-tight sm:text-2xl">
+        {title}
+      </h2>
+    )}
+    <div class="flex-1 rounded-2xl border border-border/50 bg-card/40 p-4 leading-relaxed text-foreground/85 sm:p-5">
+      <RichText
+        text={body}
+        linkClassName="font-medium text-brand hover:text-brand/80"
+      />
+    </div>
+  </div>
+)}

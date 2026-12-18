@@ -1,0 +1,79 @@
+---
+import BrowseHeader from '@/components/BrowseHeader.astro'
+import Container from '@/components/Container.astro'
+import EmptyState from '@/components/EmptyState.astro'
+import InfiniteFeed from '@/components/InfiniteFeed.astro'
+import GameCard from '@/components/vods/GameCard.astro'
+import Layout from '@/layouts/Layout.astro'
+import { isMultiChannel } from '@/lib/channels'
+import { countVodsByChannel, countVodsByYear, listGames } from '@/lib/data'
+import {
+  GAMES_PAGE_SIZE,
+  gameListFilter,
+  gameListMenus,
+  gameListSearch,
+  readGameListState,
+  readPage,
+  yearRange,
+  type GameListState,
+} from '@/lib/listing'
+
+const params = Astro.url.searchParams
+const state = readGameListState(params)
+const page = readPage(params)
+const filtered = !!(state.channel || state.year)
+const href = (next: GameListState, p?: number) =>
+  `/games${gameListSearch(next, p)}`
+
+const multiChannel = await isMultiChannel()
+const [rows, channels, years] = await Promise.all([
+  listGames(gameListFilter(state), {
+    limit: page * GAMES_PAGE_SIZE + 1,
+    order: state.sort,
+  }),
+  // Menus count games, and each ignores its own filter.
+  multiChannel ? countVodsByChannel(yearRange(state.year), 'games') : undefined,
+  countVodsByYear({ channelSlug: state.channel }, 'games'),
+])
+const hasMore = rows.length > page * GAMES_PAGE_SIZE
+const games = rows.slice(0, page * GAMES_PAGE_SIZE)
+
+const filters = gameListMenus(state, href, { channels, years })
+const clearHref = '/games'
+const changed = filtered || state.sort !== 'streams'
+---
+
+<Layout
+  title="Streamed Games"
+  description="Browse Twitch streams by game"
+  noindex={changed || page > 1}
+>
+  <BrowseHeader
+    tab="games"
+    title="Streamed Games"
+    filters={filters}
+    clearHref={changed ? clearHref : undefined}
+  />
+
+  <Container class="pb-12">
+    {games.length > 0 ? (
+      <InfiniteFeed
+        src={`/feeds/games${gameListSearch(state)}`}
+        page={page}
+        hasMore={hasMore}
+        nextHref={href(state, page + 1)}
+        noun="games"
+        class="grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+      >
+        {games.map((game) => (
+          <GameCard game={game} sort={state.sort} />
+        ))}
+      </InfiniteFeed>
+    ) : (
+      <EmptyState
+        message={filtered ? 'No games match these filters.' : 'No games yet.'}
+        clearHref={filtered ? clearHref : undefined}
+      />
+    )}
+  </Container>
+</Layout>
